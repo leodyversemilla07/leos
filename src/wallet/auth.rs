@@ -17,8 +17,8 @@ use laravel::axum::http::request::Parts;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-use leos_core::error::LeosError;
-use leos_core::phone::PhoneNumber;
+use crate::domain::error::LeosError;
+use crate::domain::phone::PhoneNumber;
 
 use crate::wallet::Wallet;
 

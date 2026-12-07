@@ -6,8 +6,8 @@ use sqlx::{Postgres, Row};
 use crate::config::wallet::WalletConfig;
 use crate::wallet::error::ServerError;
 
-use leos_core::error::LeosError;
-use leos_core::phone::PhoneNumber;
+use crate::domain::error::LeosError;
+use crate::domain::phone::PhoneNumber;
 
 use crate::wallet::auth::{AuthUser, hash_token};
 pub(crate) struct Wallet {

@@ -1,3 +1,5 @@
+#![cfg(feature = "server")]
+
 use laravel::testing::prelude::*;
 
 #[laravel::test]

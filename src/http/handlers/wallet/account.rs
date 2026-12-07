@@ -14,7 +14,7 @@ use crate::wallet::ledger;
 /// The currency every Leos wallet holds.
 ///
 /// Leos Credits, which exist only inside this project.
-pub const CURRENCY: &str = leos_core::currency::LEOS_CREDITS.code;
+pub const CURRENCY: &str = crate::domain::currency::LEOS_CREDITS.code;
 
 /// The profile and balance of the signed in user.
 #[derive(Debug, Serialize)]

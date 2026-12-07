@@ -1,13 +1,13 @@
 //! Turning domain errors into HTTP responses.
 //!
 //! The server owns a small error type of its own. `LeosError` lives in
-//! `leos-core`, which has no opinion about HTTP, so the wrapping type is
+//! the shared domain, which has no opinion about HTTP, so the wrapping type is
 //! what carries the status code.
 
 use laravel::http::{IntoResponse, Json, Response, StatusCode};
 use serde::Serialize;
 
-use leos_core::error::LeosError;
+use crate::domain::error::LeosError;
 
 /// The error type every handler returns.
 #[derive(Debug)]

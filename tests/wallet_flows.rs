@@ -1,10 +1,13 @@
+#![cfg(feature = "server")]
+
 //! Real HTTP and PostgreSQL tests against the root Laravel application.
 //! Set LEOS_TEST_DATABASE_URL to a disposable database. CI sets it explicitly.
 
+use app::domain::money::Money;
+use app::domain::phone::PhoneNumber;
+use laravel::foundation::ApplicationBuilder;
+use laravel::http::client::reqwest::Client;
 use laravel::testing::prelude::MakesConsoleRequests;
-use leos_core::money::Money;
-use leos_core::phone::PhoneNumber;
-use reqwest::Client;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::sync::OnceCell;
@@ -22,7 +25,7 @@ impl Drop for TestServer {
     }
 }
 
-fn wallet_app(url: &str) -> laravel::Application {
+fn wallet_app_config(url: &str) -> ApplicationBuilder {
     app::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -34,7 +37,10 @@ fn wallet_app(url: &str) -> laravel::Application {
             ("LEOS_PARTNER_KEY", "dev-partner-key"),
         ])
         .with_env("DATABASE_URL", url)
-        .create()
+}
+
+fn wallet_app(url: &str) -> laravel::Application {
+    wallet_app_config(url).create()
 }
 
 async fn initialize_database(app: &laravel::Application) {
@@ -133,6 +139,25 @@ async fn the_laravel_migration_preserves_a_legacy_wallet_and_its_session() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn the_console_demo_runs_against_the_wallet_api() {
+    let Some(server) = start().await else {
+        return;
+    };
+    let url = std::env::var("LEOS_TEST_DATABASE_URL").unwrap();
+    let console = wallet_app_config(&url)
+        .with_env("LEOS_API_URL", &server.base_url)
+        .create();
+
+    console
+        .command("wallet:demo")
+        .await
+        .assert_successful()
+        .assert_output_contains("Collected LC 485.00 at the agent.")
+        .assert_output_contains("Final balance:");
+    assert_ledger_balances(&server.pool).await;
+}
+
 /// Nine random digits, for a Philippine mobile number.
 fn unique_digits() -> String {
     use rand::Rng;
@@ -150,7 +175,7 @@ fn unique_phone() -> String {
 
 /// The secret the client would derive from a PIN.
 fn pin_secret(pin: &str) -> String {
-    leos_core::pin::derive_secret(pin, "test-device-secret-0123456789abc", "test-salt-0001")
+    app::domain::pin::derive_secret(pin, "test-device-secret-0123456789abc", "test-salt-0001")
         .expect("the secret can be derived")
 }
 

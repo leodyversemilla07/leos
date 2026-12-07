@@ -4,26 +4,16 @@ use crate::wallet::error::ServerError;
 use laravel::db::{default_connection_for, seeder};
 use sqlx::{Acquire, Postgres, Transaction};
 
-use leos_core::domain::{Direction, Posting, TransactionStatus, TransactionType};
-use leos_core::ids::new_id;
-use leos_core::money::Money;
-use leos_core::pin::derive_secret;
-use leos_core::qr::MerchantQr;
+use crate::domain::ids::new_id;
+use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::domain::money::Money;
+use crate::domain::pin::derive_secret;
+use crate::domain::qr::MerchantQr;
 
 use crate::wallet::auth::hash_secret;
 use crate::wallet::ledger::{self, PostJournal};
 
-/// The PIN the demo wallets are set up with.
-pub const DEMO_PIN: &str = "4821";
-
-/// The device secret the demo wallets use.
-///
-/// A real device keeps this in the keystore; the demo needs it to be
-/// predictable so the simulator can log in.
-pub const DEMO_DEVICE_SECRET: &str = "leos-demo-device-secret-000001";
-
-/// The client salt the demo wallets use.
-pub const DEMO_SALT: &str = "leos-demo-salt-0001";
+use crate::wallet::demo;
 
 /// A demo wallet.
 pub struct DemoWallet {
@@ -36,11 +26,11 @@ pub struct DemoWallet {
 /// The demo wallets created by the seeder.
 pub const DEMO_WALLETS: &[DemoWallet] = &[
     DemoWallet {
-        phone: "+639170000001",
+        phone: demo::ANA_PHONE,
         name: "Ana Reyes",
     },
     DemoWallet {
-        phone: "+639170000002",
+        phone: demo::BELLO_PHONE,
         name: "Bello Santos",
     },
 ];
@@ -76,7 +66,7 @@ async fn seed(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
 async fn seed_agents(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
     let agents = [
         (
-            "SMP-001",
+            demo::AGENT_CODE,
             "Sampaguita Cash Point",
             "77 Katipunan Ave, Quezon City",
             15_000_000,
@@ -201,7 +191,7 @@ async fn seed_float(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerErro
 
 /// Creates the demo wallets with a known PIN.
 async fn seed_wallets(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
-    let secret = derive_secret(DEMO_PIN, DEMO_DEVICE_SECRET, DEMO_SALT)?;
+    let secret = derive_secret(demo::PIN, demo::DEVICE_SECRET, demo::SALT)?;
     let (verifier, salt) = hash_secret(&secret)?;
 
     for wallet in DEMO_WALLETS {

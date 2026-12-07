@@ -4,8 +4,10 @@
 
 Leos is a simulated digital wallet, not a real-money service. The root Laravel
 for Rust app serves the Inertia site at `/` and the same wallet API used by
-Android, iOS, and `leos-cli` at `/v1/*`. The shared Rust crates stay under
-`crates/` so the mobile builds do not depend on Laravel.
+Android, iOS, and the Laravel wallet commands at `/v1/*`. All Rust code lives
+in the root package. The default `server` feature runs Laravel; the native
+apps build the same package with `--no-default-features --features mobile` so
+they use the shared wallet rules without linking Laravel or PostgreSQL.
 
 ### Run locally
 
@@ -22,11 +24,32 @@ cargo run
 
 The example environment serves at `http://localhost:8080`. Check
 `/health` for the wallet status or run `cargo run -- route:list` to see the routes.
-For the prepared local simulation, run `docker compose up --build` after
-generating `APP_KEY`, or run `cargo run -- db:seed wallet` to seed an existing
-local database. Set `LEOS_DEV_MODE=true` locally to receive demo OTPs and set
-`LEOS_PARTNER_KEY` for partner endpoints. Do not enable development OTPs or use
+To load the demo data into your local PostgreSQL database, run
+`cargo run -- db:seed wallet` after migrating. Set `LEOS_DEV_MODE=true` locally
+to receive demo OTPs and set `LEOS_PARTNER_KEY` for partner endpoints. Do not enable development OTPs or use
 demo credentials on an exposed deployment.
+
+### Use the wallet console commands
+
+Run `cargo run -- list` and look for the `wallet:` commands that replace `leos-cli`.
+They still use the HTTP API, so start a wallet server first. Set `LEOS_API_URL`
+to override the default `http://127.0.0.1:8080`, and set `LEOS_PARTNER_KEY` to
+match the server to run partner actions.
+
+| Former `leos-cli` command | Laravel command (after `cargo run --`) |
+|---|---|
+| `agent list` | `wallet:agents` |
+| `agent cash-in` | `wallet:cash-in --phone <number> --amount <amount>` |
+| `agent payouts` | `wallet:payouts` |
+| `agent pay` | `wallet:pay-out --reference <reference>` |
+| `bank confirm` | `wallet:confirm-topup --reference <reference>` |
+| `wallet balance` | `wallet:balance` |
+| `wallet transfer` | `wallet:transfer --to <number> --amount <amount>` |
+| `demo` | `wallet:demo` |
+
+Bank confirmation uses the amount already stored for the reference.
+The balance, transfer, and demo commands sign in to seeded demo wallets;
+do not use them with real credentials.
 
 ### Upgrading from the standalone wallet server
 
@@ -39,11 +62,22 @@ the same database. Map the old binding settings to `SERVER_HOST` and
 `SERVER_PORT`, and set the same `LEOS_PARTNER_KEY` as your clients. Demo data is
 now seeded explicitly rather than automatically at server startup.
 
+### Build the native apps
+
+See the [Android build guide](apps/android/README.md) and
+[iOS build guide](apps/ios/README.md). The build steps package the root library
+as `libleos_ffi.so` on Android or `libleos_ffi.a` on iOS.
+
 ### Test
 
-Run `cargo test --workspace`. Framework tests use the configured PostgreSQL
-server. Set `LEOS_TEST_DATABASE_URL` to a separate disposable PostgreSQL database
-to enable the wallet HTTP tests, which migrate and seed that database.
+```sh
+cargo test --locked
+cargo test --locked --no-default-features --features mobile
+```
+
+Framework tests need a PostgreSQL role with `CREATEDB` to create isolated test
+databases. Set `LEOS_TEST_DATABASE_URL` to a separate disposable PostgreSQL
+database to enable the wallet HTTP tests, which migrate and seed that database.
 
 ## About Laravel
 

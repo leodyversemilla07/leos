@@ -15,40 +15,39 @@ device, and the session is kept in the platform keystore. The phone can
 decide that a person is who they say they are, but it cannot decide that
 they have money.
 
-**The core is shared.** `leos-core` holds the rules that both sides must
+**The core is shared.** `src/domain/` holds the rules that both sides must
 agree on: what a peso amount is, what a Philippine phone number looks like,
 what a valid QR payload is, what the transaction limits are. If the server
 and the phone disagreed about any of those, one of them would be wrong.
 
-## The crates
+## Modules and build features
+
+There is one Rust package at the repository root. The default `server` feature
+builds the Laravel application, including the Inertia site, wallet HTTP API,
+and console commands. Build with `--no-default-features --features mobile` to
+compile only the shared rules, on-device HTTP client, and native bridge. That
+build excludes Laravel, SQLx, and the server binary.
 
 ```
-leos-core      no I/O, no dependencies on the platform
-  money.rs       pesos as integer centavos
-  phone.rs       Philippine numbers in E.164 form
-  qr.rs          the EMVCo / QR Ph codec and its CRC16
-  pin.rs         the PIN key derivation
-  policy.rs      PIN rules, limits, fees
-  domain.rs      accounts, postings, journals, transactions
-  error.rs       one error type with stable codes
+src/domain/                  shared rules, with no network or database I/O
+  money.rs                     amounts as integer centavos
+  phone.rs                     Philippine numbers in E.164 form
+  qr.rs                        the EMVCo / QR Ph codec and its CRC16
+  pin.rs                       PIN key derivation
+  policy.rs                    PIN rules, limits, fees
+  ledger.rs                    accounts, postings, journals, transactions
 
-leos-client   the on-device core
-  api.rs         the HTTP client and the session
-  dto.rs         the shapes the API speaks in
-  ops.rs         the JSON dispatcher the mobile apps call
+src/mobile/client/           on-device HTTP client, session, and JSON dispatcher
+src/mobile/ffi/              C ABI for iOS and JNI entry points for Android
+apps/android/                Kotlin and Jetpack Compose app
+apps/ios/                    SwiftUI app
 
-leos-ffi      the boundary
-  lib.rs         the C ABI, panic safe
-  jni.rs         the JNI entry points for Android
-
-root app      Laravel for Rust: the Inertia website and wallet API
-  src/routes/wallet.rs          the existing /health and /v1/* routes
-  src/http/handlers/wallet/    wallet request and response handling
-  src/wallet/                  journals, PIN verifiers, tokens, and idempotency
-  database/migrations/         PostgreSQL wallet and Laravel schema
-
-leos-cli      the partners
-  main.rs        a cash agent terminal, a bank, and a scripted demo
+src/routes/wallet.rs         the existing /health and /v1/* routes
+src/http/handlers/wallet/    wallet request and response handling
+src/wallet/                  journals, PIN verifiers, tokens, and idempotency
+database/migrations/         PostgreSQL wallet and Laravel schema
+src/console/wallet.rs        cash agent, bank, and demo commands
+src/services/wallet_api.rs   HTTP client for the wallet commands
 ```
 
 ## Money
@@ -62,7 +61,7 @@ Adding and subtracting refuse to go negative, because a balance that goes
 negative is a bug that becomes a support ticket.
 
 The currency itself is invented: **Leos Credits**, code `LCO`, symbol
-`LC`, defined in `leos-core/src/currency.rs`. It exists only here, so the
+`LC`, defined in `src/domain/currency.rs`. It exists only here, so the
 simulation can never be mistaken for a wallet holding real money. The
 amount parser still accepts a `₱` or `PHP` prefix on input, so a pasted
 peso figure is understood, but nothing ever displays one.
@@ -121,7 +120,7 @@ A transfer is refused when it would break any of these:
 | One cash in or cash out | LC 50,000 |
 | One top up | LC 100,000 |
 
-They live in `leos-core::policy::WalletPolicy`, so the phone can show the
+They live in `app::domain::policy::WalletPolicy`, so the phone can show the
 same numbers the server enforces.
 
 ## Idempotency

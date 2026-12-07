@@ -8,9 +8,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::Row;
 
-use leos_core::error::LeosError;
-use leos_core::ids::{new_id, random_otp};
-use leos_core::phone::PhoneNumber;
+use crate::domain::error::LeosError;
+use crate::domain::ids::{new_id, random_otp};
+use crate::domain::phone::PhoneNumber;
 
 use crate::wallet::Wallet;
 use crate::wallet::auth::{LOCKOUT, MAX_PIN_ATTEMPTS, hash_code, hash_secret, hash_token, random_token, verify_secret};
@@ -394,7 +394,7 @@ async fn create_challenge(
     phone: &PhoneNumber,
     purpose: &str,
 ) -> Result<ChallengeResponse, ServerError> {
-    let code = random_otp(leos_core::policy::OTP_LEN);
+    let code = random_otp(crate::domain::policy::OTP_LEN);
     let challenge_id = new_id("chl");
     let expires_at = Utc::now() + std::time::Duration::from_secs(state.config.otp_ttl_seconds);
 

@@ -11,6 +11,9 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
+- `src/domain/` — Shared wallet rules, independent of Laravel and the platforms.
+- `src/mobile/` — On-device HTTP client and C/JNI bridge, built with the `mobile` feature.
+- `apps/android/` and `apps/ios/` — The native app projects.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
@@ -19,8 +22,9 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 ## Commands
 
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
+- Test the mobile-only build: `cargo test --no-default-features --features mobile`
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
+- Lint Rust: `cargo clippy --all-features --all-targets`
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`

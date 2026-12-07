@@ -1,52 +1,65 @@
-[workspace]
-resolver = "3"
-members = ["crates/leos-core", "crates/leos-client", "crates/leos-ffi", "crates/leos-cli"]
-default-members = ["."]
-
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.85"
-license = "MIT"
-
-[workspace.dependencies]
-leos-core = { path = "crates/leos-core" }
-rand = "0.9"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-tracing = "0.1"
-
 [package]
-default-run = "laravel"
 name = "laravel"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
+license = "MIT"
+default-run = "laravel"
 publish = false
 
-# Keep `app` as the library name when renaming the package.
+# Laravel's test helpers import application types through `app`.
 [lib]
 name = "app"
 
+[[bin]]
+name = "laravel"
+path = "src/main.rs"
+required-features = ["server"]
+
+[features]
+default = ["server"]
+server = [
+    "dep:base64",
+    "dep:chrono",
+    "dep:laravel-rust",
+    "dep:mimalloc",
+    "dep:sha2",
+    "dep:sqlx",
+    "dep:tokio",
+    "dep:tracing",
+    "tokio/fs",
+    "tokio/io-util",
+    "tokio/macros",
+]
+mobile = [
+    "dep:jni",
+    "dep:reqwest",
+    "dep:tokio",
+    "tokio/macros",
+    "tokio/rt-multi-thread",
+    "tokio/sync",
+    "tokio/time",
+]
+
 [dependencies]
-laravel-rust = { version = "0.2", features = ["database-postgres", "redis", "sqs"] }
-leos-core.workspace = true
 argon2 = { version = "0.5", features = ["std"] }
-base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
-mimalloc = "0.1"
-rand.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-sha2 = "0.10"
-sqlx = { version = "0.9", default-features = false, features = ["chrono"] }
-thiserror.workspace = true
-tokio = { version = "1", features = ["fs", "io-util", "macros"] }
-tracing.workspace = true
+base64 = { version = "0.22", optional = true }
+chrono = { version = "0.4", features = ["serde"], optional = true }
+jni = { version = "0.21", optional = true }
+laravel-rust = { version = "0.2", features = ["database-postgres", "redis", "sqs"], optional = true }
+mimalloc = { version = "0.1", optional = true }
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "charset"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.10", optional = true }
+sqlx = { version = "0.9", default-features = false, features = ["chrono"], optional = true }
+thiserror = "2"
+tokio = { version = "1", optional = true }
+tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
+pretty_assertions = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

@@ -6,12 +6,12 @@ use sqlx::Acquire;
 
 use chrono::Utc;
 
-use leos_core::domain::{Direction, Posting, TransactionStatus, TransactionType};
-use leos_core::error::LeosError;
-use leos_core::ids::{new_id, new_reference};
-use leos_core::money::Money;
-use leos_core::phone::PhoneNumber;
-use leos_core::policy::WalletPolicy;
+use crate::domain::error::LeosError;
+use crate::domain::ids::{new_id, new_reference};
+use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::domain::money::Money;
+use crate::domain::phone::PhoneNumber;
+use crate::domain::policy::WalletPolicy;
 
 use super::account::TransactionDto;
 use super::auth::verify_pin;

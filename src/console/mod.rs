@@ -1,4 +1,5 @@
 mod inspire;
+mod wallet;
 
 use laravel::schedule::{self, Schedule};
 

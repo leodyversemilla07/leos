@@ -8,7 +8,7 @@
 use crate::wallet::error::ServerError;
 use sqlx::{PgConnection, Row};
 
-use leos_core::error::LeosError;
+use crate::domain::error::LeosError;
 
 /// The outcome of trying to claim an idempotency key.
 pub enum Claim {

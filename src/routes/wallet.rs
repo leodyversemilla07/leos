@@ -1,8 +1,8 @@
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::domain::currency::{LEOS_CREDITS, SIMULATION_BADGE, SIMULATION_NOTICE};
 use crate::http::handlers::wallet::{account, auth, cash, merchant, partner, topup, transfer};
-use leos_core::currency::{LEOS_CREDITS, SIMULATION_BADGE, SIMULATION_NOTICE};
 
 pub fn routes(route: &mut Router) {
     route.get("/health", health);

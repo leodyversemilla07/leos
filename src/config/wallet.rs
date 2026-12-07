@@ -2,6 +2,8 @@ use laravel::config::Section;
 
 #[derive(Clone, Section)]
 pub struct WalletConfig {
+    #[env("LEOS_API_URL", default = "http://127.0.0.1:8080")]
+    pub(crate) api_url: String,
     #[env("LEOS_DEV_MODE", default = false)]
     pub(crate) dev_mode: bool,
     #[env("LEOS_OTP_TTL_SECONDS", default = 300)]

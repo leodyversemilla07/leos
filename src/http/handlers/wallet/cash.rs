@@ -13,11 +13,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use leos_core::domain::{Direction, Posting, TransactionStatus, TransactionType};
-use leos_core::error::LeosError;
-use leos_core::ids::{new_id, new_reference, random_code};
-use leos_core::money::Money;
-use leos_core::policy::WalletPolicy;
+use crate::domain::error::LeosError;
+use crate::domain::ids::{new_id, new_reference, random_code};
+use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::domain::money::Money;
+use crate::domain::policy::WalletPolicy;
 
 use super::account::TransactionDto;
 use super::auth::verify_pin;

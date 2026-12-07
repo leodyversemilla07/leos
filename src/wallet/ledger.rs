@@ -12,9 +12,9 @@ use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{HashMap, HashSet};
 
-use leos_core::domain::{Direction, Journal, Posting, TransactionStatus, TransactionType};
-use leos_core::error::LeosError;
-use leos_core::money::Money;
+use crate::domain::error::LeosError;
+use crate::domain::ledger::{Direction, Journal, Posting, TransactionStatus, TransactionType};
+use crate::domain::money::Money;
 
 /// The Philippines is a fixed eight hours ahead of UTC and does not observe
 /// daylight saving, so limits can be computed against Manila days without a
