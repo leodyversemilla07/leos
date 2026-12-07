@@ -41,11 +41,11 @@ leos-ffi      the boundary
   lib.rs         the C ABI, panic safe
   jni.rs         the JNI entry points for Android
 
-leos-server   the API
-  ledger.rs      posting journals, balances, limits
-  auth.rs        the PIN verifier, tokens, the session extractor
-  idempotency.rs making a retried request safe
-  routes/        one module per part of the API
+root app      Laravel for Rust: the Inertia website and wallet API
+  src/routes/wallet.rs          the existing /health and /v1/* routes
+  src/http/handlers/wallet/    wallet request and response handling
+  src/wallet/                  journals, PIN verifiers, tokens, and idempotency
+  database/migrations/         PostgreSQL wallet and Laravel schema
 
 leos-cli      the partners
   main.rs        a cash agent terminal, a bank, and a scripted demo

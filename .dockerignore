@@ -1,0 +1,13 @@
+.git
+.env*
+!.env.example
+.cargo/config.local.toml
+node_modules
+target
+public/build
+public/hot
+bootstrap/ssr
+storage/logs/*
+!storage/logs/.gitignore
+storage/app/*
+!storage/app/.gitignore

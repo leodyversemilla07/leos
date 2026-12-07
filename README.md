@@ -1,242 +1,79 @@
-# Leos
+<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
-> ### ⚠️ This is a simulation
->
-> Leos is a personal development project, not a financial service. It holds
-> **Leos Credits (LC)** — a currency that exists only inside this repository —
-> so no balance can ever be mistaken for real money.
->
-> * It holds **no real money** and makes **no real payments**.
-> * It is **not a registered financial service** and has no licence, no
->   users and no funds.
-> * Nothing is connected to a bank, a payment network, an acquirer or a
->   real merchant. The agent terminal, the bank and the merchants are all
->   simulated locally.
->
-> What *is* real is the engineering: the double-entry ledger, the
-> idempotency, the Argon2id PIN derivation, the QR Ph codec, the limits
-> and the concurrency handling. That is what the project is for.
+## Leos wallet
 
-A digital wallet for the Philippines, written in Rust with native mobile
-interfaces.
+Leos is a simulated digital wallet, not a real-money service. The root Laravel
+for Rust app serves the Inertia site at `/` and the same wallet API used by
+Android, iOS, and `leos-cli` at `/v1/*`. The shared Rust crates stay under
+`crates/` so the mobile builds do not depend on Laravel.
 
-Leos holds *Leos Credits*. You can send money to another person, pay a
-merchant by scanning their QR code, take cash out through a partner agent,
-and top up from a bank. The phone is the interface, but the *server*
-decides what a balance is: the app is a client of an authoritative ledger,
-not a place where money is kept.
+### Run locally
 
-The Philippine context is deliberate. The phone numbers, the QR Ph standard,
-the cash agent network and the bank top up are all the real mechanics of a
-Philippine e-wallet, because those are the mechanics worth learning. Only
-the currency is invented.
+Use Rust 1.99 or later, Node 24, and PostgreSQL. On a fresh checkout, copy
+`.env.example` to `.env`, set `DATABASE_URL` to your PostgreSQL database, then run:
 
-```
-┌──────────────────────┐        ┌──────────────────────┐
-│  Android             │        │  iOS                 │
-│  Kotlin + Compose    │        │  SwiftUI             │
-└──────────┬───────────┘        └──────────┬───────────┘
-           │                               │
-           │   JSON over a C ABI and JNI  │
-           └───────────────┬───────────────┘
-                           │
-                  ┌────────▼─────────┐
-                  │  leos-core       │  money, phones, QR, ledger rules
-                  │  leos-client     │  API client, PIN derivation
-                  │  leos-ffi        │  the boundary
-                  └────────┬─────────┘
-                           │  HTTPS + JSON
-                  ┌────────▼─────────┐
-                  │  leos-server     │  axum + Postgres
-                  │  double entry    │  the authoritative ledger
-                  └──────────────────┘
+```sh
+cargo run -- key:generate
+cargo run -- migrate
+npm ci
+npm run build
+cargo run
 ```
 
-## What is here
+The example environment serves at `http://localhost:8080`. Check
+`/health` for the wallet status or run `cargo run -- route:list` to see the routes.
+For the prepared local simulation, run `docker compose up --build` after
+generating `APP_KEY`, or run `cargo run -- db:seed wallet` to seed an existing
+local database. Set `LEOS_DEV_MODE=true` locally to receive demo OTPs and set
+`LEOS_PARTNER_KEY` for partner endpoints. Do not enable development OTPs or use
+demo credentials on an exposed deployment.
 
-| Crate | What it does |
-|---|---|
-| `crates/leos-core` | Shared rules: amounts as integer centavos, Philippine phone numbers, the EMVCo/QR Ph codec, PIN policy, limits, fees, the currency and the ledger types. No I/O. |
-| `crates/leos-client` | The on-device core: the API client, the PIN key derivation and the QR reader. This is the code the phone runs. |
-| `crates/leos-ffi` | The boundary. A C ABI for iOS and JNI entry points for Android, over one implementation. |
-| `crates/leos-server` | The API. Owns the ledger, the limits and the payment rails. |
-| `crates/leos-cli` | The other side of the rails: a cash agent terminal and a bank, so the whole flow runs without real money moving. |
-| `android/` | The Android app: Kotlin, Jetpack Compose, CameraX and ZXing. |
-| `ios/` | The iOS app: SwiftUI over the same Rust core. |
+### Upgrading from the standalone wallet server
 
-## Running it
+Back up the existing PostgreSQL database and stop the old server before
+switching. Set Laravel's `DATABASE_URL` to the old wallet database, then run
+`cargo run -- migrate` (do not run `migrate:fresh`). The migration moves the old
+`users` and `sessions` tables to `wallet_users` and `wallet_sessions` in place
+to free those names for Laravel. Existing wallet data and references stay in
+the same database. Map the old binding settings to `SERVER_HOST` and
+`SERVER_PORT`, and set the same `LEOS_PARTNER_KEY` as your clients. Demo data is
+now seeded explicitly rather than automatically at server startup.
 
-### Everything, in containers
+### Test
 
-```bash
-docker compose up -d
-```
+Run `cargo test --workspace`. Framework tests use the configured PostgreSQL
+server. Set `LEOS_TEST_DATABASE_URL` to a separate disposable PostgreSQL database
+to enable the wallet HTTP tests, which migrate and seed that database.
 
-That brings up Postgres and the API, with the demo data seeded. The API
-answers on `http://127.0.0.1:8080`.
+## About Laravel
 
-```bash
-# The whole flow, end to end
-cargo run -p leos-cli -- demo
-```
+Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
 
-### The server on its own
+- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
+- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
+- Expressive [request validation](https://laravel.com/rust/docs/validation).
+- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
+- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
+- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
+- [Robust background job processing](https://laravel.com/rust/docs/queues).
+- [Concurrent task management](https://laravel.com/rust/docs/tasks).
+- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
+- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
 
-```bash
-docker compose up -d postgres
+Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
-LEOS_DATABASE_URL=postgres://leos:leos@localhost:5432/leos \
-LEOS_DEV_MODE=true \
-LEOS_SEED=true \
-cargo run -p leos-server
-```
+## Learning Laravel
 
-The API creates its own schema on first run. `scripts/dev-server.sh
-start|stop|restart|logs` wraps this for day to day use.
+Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
 
-### The whole flow, end to end
+## Code of Conduct
 
-```bash
-cargo run -p leos-cli -- demo
-```
+In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
 
-```
-Leos end to end demo
-====================
+## Security Vulnerabilities
 
-1. Signed in as Ana Reyes (+63 917 *** 0001)
-2. Asked for a bank transfer reference: LEOS-20261112-8WCFFV
-3. The bank confirmed the transfer of LC 2,000.00
-4. Paid LC 250.00 to Brew and Bean by QR
-5. Paid LC 500.00 cash at Sampaguita Cash Point, voucher code U2UA2PFB
-6. Redeemed the voucher in the app
-7. Sent LC 150.00 to Bello Santos, reference LEOS-20261112-5VGX6X
-8. Asked for LC 500.00 in cash, reference LEOS-20261112-N6EGN6
-9. Collected the cash at the agent
+Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
 
-Final balance: LC 1,600.00
-```
+## License
 
-Every agent, merchant and bank in that run is simulated by `leos-cli`. No
-money moves anywhere.
-
-### The Android app
-
-See [android/README.md](android/README.md). In short:
-
-```bash
-cd android
-./gradlew :app:assembleDebug
-```
-
-The Gradle build compiles the Rust core for every ABI with the NDK and
-packages it into the APK, so there is no separate step.
-
-### The iOS app
-
-See [ios/README.md](ios/README.md). It needs macOS with Xcode, which this
-repository was not built on, so the Swift sources are provided complete but
-unverified by a compiler.
-
-## The money flows
-
-**Person to person.** The sender's number is normalized to E.164, the
-recipient is looked up, the limits are checked, and a journal is posted:
-the sender's account is debited and the recipient's is credited. Money
-never stops in between.
-
-**Merchant QR pay.** The QR is a QR Ph payload with a CRC16 checksum. It is
-decoded *on the phone*, and the checksum is checked there, before anything
-is sent. The server checks it again.
-
-**Cash in.** The customer pays an agent and receives a voucher code. The
-agent's terminal issues the voucher; the customer enters the code in the
-app and the wallet is credited. The voucher works once.
-
-**Cash out.** The app reserves the money, takes the fee and gives the
-customer a reference. The agent's terminal pays the cash and confirms the
-reference, which settles the reservation.
-
-**Bank top up.** The app gives a reference and the customer transfers from
-their bank quoting it. The money is credited when the bank confirms the
-transfer, not before.
-
-## How the money is kept
-
-Balances are not a number that gets updated. Every movement is a *journal*
-of postings that has to balance, and a balance is the sum of the postings
-against an account:
-
-```
-transfer LC 150 from Ana to Bello
-
-  debit   user:usr_ana      150.00
-  credit  user:usr_bello    150.00
-```
-
-The ledger refuses to post a journal that does not balance, the database
-refuses to let a customer balance go negative, and the integration tests
-check after every flow that every journal in the database still balances.
-
-## The currency
-
-The wallet holds **Leos Credits**, code `LCO`, symbol `LC`. It is not an
-ISO 4217 currency and it exists nowhere but in this project.
-
-That is a deliberate choice rather than a cosmetic one:
-
-* a balance of `LC 12,345.67` cannot be read as pesos by anyone, which
-  removes any chance of the simulation being mistaken for a live wallet
-* there is no risk of a stray transfer reaching a real account, because
-  there is no such thing as an LC account at any institution
-* the mechanics are untouched. Fees, limits, cash agents, bank top ups,
-  merchant settlement and the double-entry ledger all behave exactly as
-  they would with a real currency, because those are the parts worth
-  learning
-
-The currency lives in one place, `crates/leos-core/src/currency.rs`, and
-the amount parser still accepts a `₱` or `PHP` prefix on input, so pasting
-in a peso figure does not fail. It is never displayed.
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the details, and
-[docs/SECURITY.md](docs/SECURITY.md) for how the PIN and the session are
-protected.
-
-## Tests
-
-```bash
-# The rules: money, phone numbers, the QR codec, the PIN derivation
-cargo test -p leos-core
-
-# The boundary
-cargo test -p leos-ffi
-
-# The whole API against a real database
-docker compose up -d postgres
-LEOS_TEST_DATABASE_URL=postgres://leos:leos@localhost:5432/leos \
-    cargo test -p leos-server
-```
-
-The server tests start the API in process on a random port and drive it
-over HTTP: registration, sign in, top up, transfer, replayed transfers,
-vouchers, cash out, QR payments, tampered QR codes and sessions that stop
-working after sign out.
-
-## What is not finished
-
-This is a working wallet, not a licensed one, and not one that could ever
-hold real money as it stands. Before it could move anything real, it
-would need:
-
-* an SMS gateway for the one-time passcode, and a way to charge for it
-* a real payment acquirer behind the merchant QR pay, and a real
-  bank or e-money partner behind the top up
-* a bug bounty and an outside audit of the ledger and the cryptography
-* per-merchant settlement accounts, a cash float reconciliation job, and
-  the reporting a regulator would ask for
-* an in-app notification path, a linked account screen and a dispute flow
-
-The parts that are *not* missing are the ones that make a wallet a
-wallet: the ledger, the limits, the idempotency, the PIN handling, the
-session handling and the payment flows. Those are real and they are
-tested.
+Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).

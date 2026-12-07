@@ -1,12 +1,7 @@
 [workspace]
 resolver = "3"
-members = [
-    "crates/leos-core",
-    "crates/leos-client",
-    "crates/leos-ffi",
-    "crates/leos-cli",
-    "crates/leos-server",
-]
+members = ["crates/leos-core", "crates/leos-client", "crates/leos-ffi", "crates/leos-cli"]
+default-members = ["."]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,17 +11,46 @@ license = "MIT"
 
 [workspace.dependencies]
 leos-core = { path = "crates/leos-core" }
-leos-client = { path = "crates/leos-client" }
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-zeroize = { version = "1.8", features = ["derive"] }
 
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-strip = true
+[package]
+default-run = "laravel"
+name = "laravel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+# Keep `app` as the library name when renaming the package.
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust = { version = "0.2", features = ["database-postgres", "redis", "sqs"] }
+leos-core.workspace = true
+argon2 = { version = "0.5", features = ["std"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+mimalloc = "0.1"
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sqlx = { version = "0.9", default-features = false, features = ["chrono"] }
+thiserror.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros"] }
+tracing.workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

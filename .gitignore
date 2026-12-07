@@ -1,28 +1,18 @@
 # Rust
 /target
-**/*.rs.bk
 
-# The server process
-.leos-server.pid
+# Node and Vite
+/node_modules
+/.vite
 
-# Android
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-android/captures/
-*.apk
-*.aab
+# Vite build output and dev server hot file
+/public/build
+/public/hot
 
-# iOS
-ios/build/
-ios/DerivedData/
-*.xcuserstate
-xcuserdata/
+# Vite SSR bundle
+/bootstrap/ssr
 
-# Editors and tools
-.DS_Store
-*.swp
-.idea/
-.vscode/
+# Local environment
+.env
+/.cargo/config.local.toml
+/.leos-server.pid

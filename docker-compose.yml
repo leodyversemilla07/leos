@@ -19,17 +19,24 @@ services:
   server:
     build:
       context: .
-      dockerfile: crates/leos-server/Dockerfile
+      dockerfile: Dockerfile
     container_name: leos-server
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      LEOS_DATABASE_URL: postgres://leos:leos@postgres:5432/leos
-      LEOS_BIND_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://leos:leos@postgres:5432/leos
+      APP_ENV: local
+      APP_URL: http://localhost:8080
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env or in the environment}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
       LEOS_DEV_MODE: "true"
-      LEOS_SEED: "true"
-      RUST_LOG: leos_server=info
+      LEOS_PARTNER_KEY: dev-partner-key
+    command:
+      - sh
+      - -ec
+      - laravel migrate --force && laravel db:seed wallet --force && exec laravel
     ports:
       - "8080:8080"
     healthcheck:
