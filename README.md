@@ -1,113 +1,108 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+<p align="center">
+  <img src="apps/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Leos wallet icon" width="96">
+</p>
 
-## Leos wallet
+<h1 align="center">Leos</h1>
 
-Leos is a simulated digital wallet, not a real-money service. The root Laravel
-for Rust app serves the Inertia site at `/` and the same wallet API used by
-Android, iOS, and the Laravel wallet commands at `/v1/*`. All Rust code lives
-in the root package. The default `server` feature runs Laravel; the native
-apps build the same package with `--no-default-features --features mobile` so
-they use the shared wallet rules without linking Laravel or PostgreSQL.
+<p align="center">A simulated digital wallet built with Laravel for Rust, PostgreSQL, and a shared Rust core for Android and iOS.</p>
 
-### Run locally
+<p align="center">
+  <a href="https://github.com/leodyversemilla07/leos/actions/workflows/ci.yml"><img src="https://github.com/leodyversemilla07/leos/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
 
-Use Rust 1.99 or later, Node 24, and PostgreSQL. On a fresh checkout, copy
-`.env.example` to `.env`, set `DATABASE_URL` to your PostgreSQL database, then run:
+> [!IMPORTANT]
+> Leos uses **Leos Credits (LCO)**, an invented currency with no monetary value. No real money moves, and no bank, payment processor, or SMS gateway is connected.
+
+## What it does
+
+- Registers wallets, signs customers in, and serves balance and transaction history.
+- Simulates transfers, merchant QR payments, bank top-ups, cash-in vouchers, and cash payouts.
+- Records money movements as balanced double-entry journals in PostgreSQL, with idempotency for retry-safe operations.
+- Shares wallet rules, PIN derivation, QR parsing, and an HTTP client with native Android and iOS apps.
+- Includes Laravel console commands for local demo and partner operations.
+
+## Run locally
+
+You’ll need Rust **1.99+**, Node.js **24.x** with npm, and PostgreSQL. Create an empty database and a role that can create tables, then configure `.env`:
+
+```sh
+cp .env.example .env
+```
+
+Set `DATABASE_URL` to your PostgreSQL database. Build the frontend, migrate, and start the Laravel server:
 
 ```sh
 cargo run -- key:generate
-cargo run -- migrate
 npm ci
 npm run build
+cargo run -- migrate
 cargo run
 ```
 
-The example environment serves at `http://localhost:8080`. Check
-`/health` for the wallet status or run `cargo run -- route:list` to see the routes.
-To load the demo data into your local PostgreSQL database, run
-`cargo run -- db:seed wallet` after migrating. Set `LEOS_DEV_MODE=true` locally
-to receive demo OTPs and set `LEOS_PARTNER_KEY` for partner endpoints. Do not enable development OTPs or use
-demo credentials on an exposed deployment.
-
-### Use the wallet console commands
-
-Run `cargo run -- list` and look for the `wallet:` commands that replace `leos-cli`.
-They still use the HTTP API, so start a wallet server first. Set `LEOS_API_URL`
-to override the default `http://127.0.0.1:8080`, and set `LEOS_PARTNER_KEY` to
-match the server to run partner actions.
-
-| Former `leos-cli` command | Laravel command (after `cargo run --`) |
-|---|---|
-| `agent list` | `wallet:agents` |
-| `agent cash-in` | `wallet:cash-in --phone <number> --amount <amount>` |
-| `agent payouts` | `wallet:payouts` |
-| `agent pay` | `wallet:pay-out --reference <reference>` |
-| `bank confirm` | `wallet:confirm-topup --reference <reference>` |
-| `wallet balance` | `wallet:balance` |
-| `wallet transfer` | `wallet:transfer --to <number> --amount <amount>` |
-| `demo` | `wallet:demo` |
-
-Bank confirmation uses the amount already stored for the reference.
-The balance, transfer, and demo commands sign in to seeded demo wallets;
-do not use them with real credentials.
-
-### Upgrading from the standalone wallet server
-
-Back up the existing PostgreSQL database and stop the old server before
-switching. Set Laravel's `DATABASE_URL` to the old wallet database, then run
-`cargo run -- migrate` (do not run `migrate:fresh`). The migration moves the old
-`users` and `sessions` tables to `wallet_users` and `wallet_sessions` in place
-to free those names for Laravel. Existing wallet data and references stay in
-the same database. Map the old binding settings to `SERVER_HOST` and
-`SERVER_PORT`, and set the same `LEOS_PARTNER_KEY` as your clients. Demo data is
-now seeded explicitly rather than automatically at server startup.
-
-### Build the native apps
-
-See the [Android build guide](apps/android/README.md) and
-[iOS build guide](apps/ios/README.md). The build steps package the root library
-as `libleos_ffi.so` on Android or `libleos_ffi.a` on iOS.
-
-### Test
+The server listens at `http://localhost:8080`. Check it with:
 
 ```sh
-cargo test --locked
-cargo test --locked --no-default-features --features mobile
+curl -fsS http://localhost:8080/health
 ```
 
-Framework tests need a PostgreSQL role with `CREATEDB` to create isolated test
-databases. Set `LEOS_TEST_DATABASE_URL` to a separate disposable PostgreSQL
-database to enable the wallet HTTP tests, which migrate and seed that database.
+The wallet API is under `/v1/*`; `GET /v1/info` reports the simulation mode and currency. Run `cargo run -- route:list` to see all registered routes.
 
-## About Laravel
+## Try the demo
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+For local partner flows, set a non-empty `LEOS_PARTNER_KEY` in `.env` before starting the server. In a second terminal, seed the demo data and run the end-to-end walkthrough:
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+```sh
+cargo run -- db:seed wallet
+cargo run -- wallet:demo
+```
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+The demo uses Ana Reyes and Bello Santos, with the local-only demo PIN `4821`. Do not use demo credentials outside a local simulation.
 
-## Learning Laravel
+Useful commands (run as `cargo run -- <command>`):
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+| Command | Purpose |
+| --- | --- |
+| `wallet:balance` | Show a seeded wallet’s balance |
+| `wallet:transfer --to <phone> --amount <amount>` | Send a demo transfer |
+| `wallet:agents` | List partner agents |
+| `wallet:cash-in --phone <phone> --amount <amount>` | Issue a simulated cash-in voucher |
+| `wallet:payouts` | List pending cash payouts |
+| `wallet:pay-out --reference <reference>` | Confirm a cash payout |
+| `wallet:confirm-topup --reference <reference>` | Confirm a simulated bank top-up |
 
-## Code of Conduct
+Set `LEOS_DEV_MODE=true` only when locally testing registration or PIN reset; in that mode the development OTP is returned by the API. SMS delivery is not implemented.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Mobile apps
 
-## Security Vulnerabilities
+Both native apps use the same Rust core, built with `--no-default-features --features mobile`.
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+- **[Android](apps/android/README.md):** Kotlin, Jetpack Compose, JNI, and an Android NDK build. Configure the server URL with `leos.api.baseUrl` in `apps/android/local.properties` or `LEOS_API_BASE_URL`.
+- **[iOS](apps/ios/README.md):** SwiftUI and a C ABI bridge. The guide covers building the Rust library and wiring the sources into an Xcode target; the iOS app has not yet been compiled.
 
-## License
+## Checks
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo test --no-default-features --features mobile
+npm run types:check
+npm run check
+npm run build
+```
+
+The Laravel test suite needs PostgreSQL and a role with `CREATEDB` permission. Set `DATABASE_URL` to a test server/database and `LEOS_TEST_DATABASE_URL` to a separate disposable database for wallet flow and migration tests. The tests in `tests/wallet_flows.rs` skip when `LEOS_TEST_DATABASE_URL` is unset. Do not point test settings at a database containing data you need.
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/routes/`, `src/http/handlers/` | Web/API routes and request handlers |
+| `src/wallet/`, `src/support/wallet/` | Wallet application logic and shared wallet types/rules |
+| `database/migrations/`, `database/seeders/` | Schema migrations and local demo data |
+| `src/mobile/`, `apps/android/`, `apps/ios/` | Shared Rust client/bridge and native apps |
+| `resources/js/` | Inertia, React, and TypeScript frontend |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) and [security notes](docs/SECURITY.md) |
+
+> [!WARNING]
+> The current wallet migration creates a fresh wallet schema; it does **not** import or rename tables from older standalone-wallet databases. Back up existing data and plan a separate migration before upgrading one of those databases.
