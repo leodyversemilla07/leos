@@ -6,9 +6,9 @@
 //! same key replay that response instead of doing the work again.
 
 use crate::wallet::error::ServerError;
-use sqlx::{PgConnection, Row};
+use laravel::db;
 
-use crate::domain::error::LeosError;
+use crate::support::wallet::error::LeosError;
 
 /// The outcome of trying to claim an idempotency key.
 pub enum Claim {
@@ -23,33 +23,35 @@ pub enum Claim {
 /// Returns [`Claim::Replay`] when the key has already been used, in which
 /// case the caller must return the stored response untouched.
 pub async fn claim(
-    executor: &mut PgConnection,
+    connection: &db::Connection,
     user_id: &str,
     endpoint: &str,
     key: &str,
 ) -> Result<Claim, ServerError> {
-    let inserted = sqlx::query(
-        "INSERT INTO idempotency_keys (key, user_id, endpoint) VALUES ($1, $2, $3)
-         ON CONFLICT (user_id, endpoint, key) DO NOTHING",
+    let inserted = db::query!(
+        connection,
+        "INSERT INTO idempotency_keys (key, user_id, endpoint) VALUES ({key}, {user_id}, {endpoint})
+         ON CONFLICT (user_id, endpoint, key) DO NOTHING"
     )
-    .bind(key)
-    .bind(user_id)
-    .bind(endpoint)
-    .execute(&mut *executor)
+    .insert()
     .await?;
 
     if inserted.rows_affected() == 1 {
         return Ok(Claim::Fresh);
     }
 
-    let row = sqlx::query("SELECT response FROM idempotency_keys WHERE user_id = $1 AND endpoint = $2 AND key = $3")
-        .bind(user_id)
-        .bind(endpoint)
-        .bind(key)
-        .fetch_optional(&mut *executor)
-        .await?;
+    let row = db::query!(
+        connection,
+        "SELECT response FROM idempotency_keys WHERE user_id = {user_id} AND endpoint = {endpoint} AND key = {key}"
+    )
+    .select_one()
+    .await?;
 
-    match row.and_then(|row| row.get::<Option<serde_json::Value>, _>("response")) {
+    let response: Option<serde_json::Value> = match row {
+        Some(row) => row.try_get("response")?,
+        None => None,
+    };
+    match response {
         Some(response) => Ok(Claim::Replay(response)),
         // The first request is still running.
         None => Err(LeosError::Conflict("an identical request is still in flight".to_string()).into()),
@@ -58,21 +60,18 @@ pub async fn claim(
 
 /// Stores the response for a claimed key.
 pub async fn store(
-    executor: &mut PgConnection,
+    connection: &db::Connection,
     user_id: &str,
     endpoint: &str,
     key: &str,
     response: &serde_json::Value,
 ) -> Result<(), ServerError> {
-    sqlx::query(
-        "UPDATE idempotency_keys SET response = $4
-         WHERE user_id = $1 AND endpoint = $2 AND key = $3",
+    db::query!(
+        connection,
+        "UPDATE idempotency_keys SET response = {response}
+         WHERE user_id = {user_id} AND endpoint = {endpoint} AND key = {key}"
     )
-    .bind(user_id)
-    .bind(endpoint)
-    .bind(key)
-    .bind(response)
-    .execute(&mut *executor)
+    .update()
     .await?;
     Ok(())
 }

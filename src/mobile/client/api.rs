@@ -5,9 +5,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::RwLock;
 
-use crate::domain::ids::new_id;
-use crate::domain::money::Money;
-use crate::domain::pin::derive_secret;
+use crate::support::wallet::ids::new_id;
+use crate::support::wallet::money::Money;
+use crate::support::wallet::pin::derive_secret;
 
 use super::dto::{
     AgentList, BalanceResponse, CashOutResponse, ChallengeResponse, ErrorBody, HistoryResponse, MeResponse,

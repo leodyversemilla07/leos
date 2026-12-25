@@ -15,7 +15,7 @@ device, and the session is kept in the platform keystore. The phone can
 decide that a person is who they say they are, but it cannot decide that
 they have money.
 
-**The core is shared.** `src/domain/` holds the rules that both sides must
+**The core is shared.** `src/support/wallet/` holds the rules that both sides must
 agree on: what a peso amount is, what a Philippine phone number looks like,
 what a valid QR payload is, what the transaction limits are. If the server
 and the phone disagreed about any of those, one of them would be wrong.
@@ -29,7 +29,7 @@ compile only the shared rules, on-device HTTP client, and native bridge. That
 build excludes Laravel, SQLx, and the server binary.
 
 ```
-src/domain/                  shared rules, with no network or database I/O
+src/support/wallet/                  shared rules, with no network or database I/O
   money.rs                     amounts as integer centavos
   phone.rs                     Philippine numbers in E.164 form
   qr.rs                        the EMVCo / QR Ph codec and its CRC16
@@ -61,7 +61,7 @@ Adding and subtracting refuse to go negative, because a balance that goes
 negative is a bug that becomes a support ticket.
 
 The currency itself is invented: **Leos Credits**, code `LCO`, symbol
-`LC`, defined in `src/domain/currency.rs`. It exists only here, so the
+`LC`, defined in `src/support/wallet/currency.rs`. It exists only here, so the
 simulation can never be mistaken for a wallet holding real money. The
 amount parser still accepts a `₱` or `PHP` prefix on input, so a pasted
 peso figure is understood, but nothing ever displays one.
@@ -120,7 +120,7 @@ A transfer is refused when it would break any of these:
 | One cash in or cash out | LC 50,000 |
 | One top up | LC 100,000 |
 
-They live in `app::domain::policy::WalletPolicy`, so the phone can show the
+They live in `app::support::wallet::policy::WalletPolicy`, so the phone can show the
 same numbers the server enforces.
 
 ## Idempotency

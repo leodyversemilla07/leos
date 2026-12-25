@@ -299,7 +299,7 @@ fun SectionCard(
  *
  * Leos holds Leos Credits, a currency that exists only inside this
  * project, so the amounts on screen can never be mistaken for real money.
- * Keep this in step with `src/domain/currency.rs`.
+ * Keep this in step with `src/support/wallet/currency.rs`.
  */
 const val CURRENCY_SYMBOL = "LC"
 const val CURRENCY_NAME = "Leos Credits"
@@ -308,7 +308,7 @@ const val CURRENCY_CODE = "LCO"
 /**
  * The notice that says what this is.
  *
- * Keep this in step with `src/domain/currency.rs`.
+ * Keep this in step with `src/support/wallet/currency.rs`.
  */
 const val SIMULATION_NOTICE =
     "Leos is a simulation. It holds no real money, makes no real payments, and is not a " +

@@ -1,13 +1,13 @@
-//! Turning domain errors into HTTP responses.
+//! Turning wallet errors into HTTP responses.
 //!
 //! The server owns a small error type of its own. `LeosError` lives in
-//! the shared domain, which has no opinion about HTTP, so the wrapping type is
+//! the shared wallet support module, which has no opinion about HTTP, so the wrapping type is
 //! what carries the status code.
 
 use laravel::http::{IntoResponse, Json, Response, StatusCode};
 use serde::Serialize;
 
-use crate::domain::error::LeosError;
+use crate::support::wallet::error::LeosError;
 
 /// The error type every handler returns.
 #[derive(Debug)]
@@ -27,25 +27,12 @@ impl From<LeosError> for ServerError {
     }
 }
 
-impl From<sqlx::Error> for ServerError {
-    fn from(error: sqlx::Error) -> Self {
-        // Constraint violations are the wallet's own guard rails firing, not
-        // bugs, so they get a meaningful message instead of a 500.
-        if let sqlx::Error::Database(db) = &error
-            && let Some(constraint) = db.constraint()
-        {
-            return Self(match constraint {
-                "account_balances_balance_check" => LeosError::InsufficientFunds,
-                other => LeosError::Conflict(format!("database constraint {other} violated")),
-            });
-        }
-        tracing::error!(error = %error, "database error");
-        Self(LeosError::Internal("database error".to_string()))
-    }
-}
-
 impl From<laravel::Error> for ServerError {
     fn from(error: laravel::Error) -> Self {
+        if laravel::db::is_check_violation(&error) {
+            return Self(LeosError::InsufficientFunds);
+        }
+
         tracing::error!(error = %error, "wallet service error");
         Self(LeosError::Internal("wallet service unavailable".to_string()))
     }

@@ -11,7 +11,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/models/` — Database models and factories.
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
-- `src/domain/` — Shared wallet rules, independent of Laravel and the platforms.
+- `src/support/wallet/` — Wallet value objects, enums, errors, and shared rules.
 - `src/mobile/` — On-device HTTP client and C/JNI bridge, built with the `mobile` feature.
 - `apps/android/` and `apps/ios/` — The native app projects.
 - `src/events/` & `src/listeners/` — Application events and listeners.

@@ -1,375 +1,274 @@
 //! Registration, login, PIN reset and session management.
 
-use crate::wallet::error::ServerError;
-use laravel::prelude::*;
-use sqlx::Acquire;
-
-use chrono::{DateTime, Utc};
-use serde::Serialize;
-use sqlx::Row;
-
-use crate::domain::error::LeosError;
-use crate::domain::ids::{new_id, random_otp};
-use crate::domain::phone::PhoneNumber;
-
+use crate::support::wallet::error::LeosError;
+use crate::support::wallet::ids::{new_id, random_otp};
+use crate::support::wallet::phone::PhoneNumber;
 use crate::wallet::Wallet;
 use crate::wallet::auth::{LOCKOUT, MAX_PIN_ATTEMPTS, hash_code, hash_secret, hash_token, random_token, verify_secret};
-use crate::wallet::ledger;
+use crate::wallet::error::ServerError;
+use laravel::db;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::Serialize;
 
-/// A client derived PIN secret is 32 bytes, hex encoded.
 const PIN_SECRET_LEN: usize = 64;
 
-/// Starts a registration challenge for a phone number.
 #[laravel::input]
 #[derive(Debug)]
 pub struct StartRegistration {
-    /// The mobile number to register.
     pub phone: String,
 }
 
-/// The result of starting a challenge.
 #[derive(Debug, Serialize)]
 pub struct ChallengeResponse {
-    /// The challenge identifier.
     pub challenge_id: String,
-    /// When the challenge expires.
-    pub expires_at: DateTime<Utc>,
-    /// The one-time passcode, only ever returned in development.
+    pub expires_at: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dev_code: Option<String>,
 }
 
-/// Completes a registration challenge and sets the wallet PIN.
 #[laravel::input]
 #[derive(Debug)]
 pub struct VerifyRegistration {
-    /// The challenge to complete.
     pub challenge_id: String,
-    /// The one-time passcode that was sent.
     pub code: String,
-    /// The PIN secret derived on the device.
     pub pin_secret: String,
 }
-
-/// Signs in with a phone number and PIN secret.
 #[laravel::input]
 #[derive(Debug)]
 pub struct LoginRequest {
-    /// The registered mobile number.
     pub phone: String,
-    /// The PIN secret derived on the device.
     pub pin_secret: String,
 }
-
-/// Starts a PIN reset challenge.
 #[laravel::input]
 #[derive(Debug)]
 pub struct StartPinReset {
-    /// The registered mobile number.
     pub phone: String,
 }
-
-/// Completes a PIN reset challenge.
 #[laravel::input]
 #[derive(Debug)]
 pub struct VerifyPinReset {
-    /// The challenge to complete.
     pub challenge_id: String,
-    /// The one-time passcode that was sent.
     pub code: String,
-    /// The new PIN secret derived on the device.
     pub pin_secret: String,
 }
-
-/// Exchanges a refresh token for a new session.
 #[laravel::input]
 #[derive(Debug)]
 pub struct RefreshRequest {
-    /// The refresh token.
     pub refresh_token: String,
 }
 
-/// A user as the API reports it.
 #[derive(Debug, Clone, Serialize)]
 pub struct UserDto {
-    /// The user identifier.
     pub id: String,
-    /// The mobile number in E.164 form.
     pub phone: String,
-    /// The display name shown to counterparties.
     pub display_name: Option<String>,
-    /// The account status.
     pub status: String,
 }
-
-/// A new session.
 #[derive(Debug, Serialize)]
 pub struct SessionResponse {
-    /// The bearer token for the API.
     pub access_token: String,
-    /// The token used to obtain a new access token.
     pub refresh_token: String,
-    /// How long the access token is valid for, in seconds.
     pub expires_in: i64,
-    /// The signed in user.
     pub user: UserDto,
 }
 
-/// `POST /v1/auth/register/start`
 pub async fn start_registration(
     state: Inject<Wallet>,
     Json(request): Json<StartRegistration>,
 ) -> Result<Json<ChallengeResponse>, ServerError> {
     let phone = parse_mobile(&request.phone)?;
-
-    let existing: Option<(String, String)> = sqlx::query_as("SELECT id, status FROM wallet_users WHERE phone = $1")
-        .bind(phone.e164())
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
-
-    if existing.is_some_and(|(_, status)| status != "pending") {
-        return Err(LeosError::Conflict("this number is already registered".to_string()).into());
+    let phone_raw = phone.e164();
+    let existing = db::query!(
+        state.db,
+        "SELECT id, status FROM wallet_users WHERE phone = {phone_raw}"
+    )
+    .select_one()
+    .await?;
+    if let Some(row) = existing {
+        let status: String = row.try_get("status")?;
+        if status != "pending" {
+            return Err(LeosError::Conflict("this number is already registered".to_string()).into());
+        }
     }
-
-    let challenge = create_challenge(&state, &phone, "registration").await?;
-    Ok(Json(challenge))
+    Ok(Json(create_challenge(&state, &phone, "registration").await?))
 }
 
-/// `POST /v1/auth/register/verify`
 pub async fn verify_registration(
     state: Inject<Wallet>,
     Json(request): Json<VerifyRegistration>,
 ) -> Result<Json<SessionResponse>, ServerError> {
     validate_pin_secret(&request.pin_secret)?;
-    let pin_secret = &request.pin_secret;
     let phone = consume_challenge(&state, &request.challenge_id, &request.code, "registration").await?;
-
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
-
-    let existing: Option<(String, String)> =
-        sqlx::query_as("SELECT id, status FROM wallet_users WHERE phone = $1 FOR UPDATE")
-            .bind(phone.e164())
-            .fetch_optional(&mut *tx)
-            .await?;
-
+    let phone_raw = phone.e164();
+    let (verifier, salt) = hash_secret(&request.pin_secret)?;
+    let mut tx = state.db.begin().await?;
+    let existing = db::query!(
+        &mut tx,
+        "SELECT id, status FROM wallet_users WHERE phone = {phone_raw} FOR UPDATE"
+    )
+    .select_one()
+    .await?;
     let user_id = match existing {
-        Some((id, status)) => {
+        Some(row) => {
+            let status: String = row.try_get("status")?;
             if status == "active" {
                 return Err(LeosError::Conflict("this number is already registered".to_string()).into());
             }
-            id
+            row.try_get::<String>("id")?
         }
         None => {
             let id = new_id("usr");
-            sqlx::query(
-                "INSERT INTO wallet_users (id, phone, status, pin_verifier, pin_salt)
-                 VALUES ($1, $2, 'pending', '', '')",
-            )
-            .bind(&id)
-            .bind(phone.e164())
-            .execute(&mut *tx)
-            .await?;
+            db::query!(&mut tx, "INSERT INTO wallet_users (id, phone, status, pin_verifier, pin_salt) VALUES ({id}, {phone_raw}, 'pending', '', '')").insert().await?;
             id
         }
     };
-
-    let (verifier, salt) = hash_secret(pin_secret)?;
-    sqlx::query(
-        "UPDATE wallet_users SET pin_verifier = $2, pin_salt = $3, status = 'active',
-                failed_attempts = 0, locked_until = NULL, updated_at = now()
-         WHERE id = $1",
-    )
-    .bind(&user_id)
-    .bind(&verifier)
-    .bind(&salt)
-    .execute(&mut *tx)
-    .await?;
-
-    ledger::ensure_user_account(&mut tx, &user_id).await?;
+    db::query!(&mut tx, "UPDATE wallet_users SET pin_verifier = {verifier}, pin_salt = {salt}, status = 'active', failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}").update().await?;
+    let account_id = format!("user:{user_id}");
+    db::query!(&mut tx, "INSERT INTO accounts (id, kind, owner_user_id) VALUES ({account_id}, 'user_wallet', {user_id}) ON CONFLICT (id) DO NOTHING").insert().await?;
+    db::query!(&mut tx, "INSERT INTO account_balances (account_id, balance, allow_negative) VALUES ({account_id}, 0, FALSE) ON CONFLICT (account_id) DO NOTHING").insert().await?;
     tx.commit().await?;
-
     issue_session(&state, &user_id, None).await.map(Json)
 }
 
-/// `POST /v1/auth/login`
 pub async fn login(
     state: Inject<Wallet>,
     Json(request): Json<LoginRequest>,
 ) -> Result<Json<SessionResponse>, ServerError> {
     let phone = parse_mobile(&request.phone)?;
-
-    let row = sqlx::query(
-        "SELECT id, pin_verifier, failed_attempts, locked_until, status FROM wallet_users WHERE phone = $1",
+    let phone_raw = phone.e164();
+    let row = db::query!(
+        state.db,
+        "SELECT id, pin_verifier, failed_attempts, locked_until, status FROM wallet_users WHERE phone = {phone_raw}"
     )
-    .bind(phone.e164())
-    .fetch_optional(&mut *state.db.acquire().await?)
+    .select_one()
     .await?;
-
     let Some(row) = row else {
-        // Spend roughly the same time as a real check so the response does
-        // not reveal whether the number is registered.
         verify_secret(&request.pin_secret, DUMMY_VERIFIER);
         return Err(LeosError::Unauthorized("invalid credentials".to_string()).into());
     };
-
-    let status: String = row.get("status");
+    let status: String = row.try_get("status")?;
     if status != "active" {
         return Err(LeosError::Forbidden(format!("account is {status}")).into());
     }
-
-    let locked_until: Option<DateTime<Utc>> = row.get("locked_until");
-    if locked_until.is_some_and(|until| until > Utc::now()) {
+    let locked_until: Option<Timestamp> = row.try_get("locked_until")?;
+    if locked_until.is_some_and(|until| until > laravel::now().timestamp()) {
         return Err(LeosError::Locked("too many incorrect attempts, try again later".to_string()).into());
     }
-
-    let user_id: String = row.get("id");
-    let verifier: String = row.get("pin_verifier");
-
+    let user_id: String = row.try_get("id")?;
+    let verifier: String = row.try_get("pin_verifier")?;
     if !verify_secret(&request.pin_secret, &verifier) {
-        let failed: i32 = row.get("failed_attempts");
+        let failed: i32 = row.try_get("failed_attempts")?;
         let attempts = failed + 1;
         let lock = attempts >= MAX_PIN_ATTEMPTS;
-        sqlx::query(
-            "UPDATE wallet_users SET failed_attempts = $2, locked_until = $3, updated_at = now()
-             WHERE id = $1",
-        )
-        .bind(&user_id)
-        .bind(attempts)
-        .bind(if lock { Some(Utc::now() + LOCKOUT) } else { None })
-        .execute(&mut *state.db.acquire().await?)
-        .await?;
-
+        let locked_until = if lock {
+            Some(laravel::now().timestamp().plus(LOCKOUT.num_seconds().seconds()))
+        } else {
+            None
+        };
+        db::query!(state.db, "UPDATE wallet_users SET failed_attempts = {attempts}, locked_until = {locked_until}, updated_at = now() WHERE id = {user_id}").update().await?;
         if lock {
             return Err(LeosError::Locked("too many incorrect attempts, try again later".to_string()).into());
         }
         return Err(LeosError::Unauthorized("invalid credentials".to_string()).into());
     }
-
-    sqlx::query(
-        "UPDATE wallet_users SET failed_attempts = 0, locked_until = NULL, updated_at = now()
-         WHERE id = $1",
+    db::query!(
+        state.db,
+        "UPDATE wallet_users SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}"
     )
-    .bind(&user_id)
-    .execute(&mut *state.db.acquire().await?)
+    .update()
     .await?;
-
     issue_session(&state, &user_id, None).await.map(Json)
 }
 
-/// `POST /v1/auth/pin/reset/start`
 pub async fn start_pin_reset(
     state: Inject<Wallet>,
     Json(request): Json<StartPinReset>,
 ) -> Result<Json<ChallengeResponse>, ServerError> {
     let phone = parse_mobile(&request.phone)?;
-
-    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM wallet_users WHERE phone = $1")
-        .bind(phone.e164())
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
-
-    if exists.is_none() {
+    let phone_raw = phone.e164();
+    if db::query!(state.db, "SELECT id FROM wallet_users WHERE phone = {phone_raw}")
+        .select_one()
+        .await?
+        .is_none()
+    {
         return Err(LeosError::NotFound("no wallet for that number".to_string()).into());
     }
-
-    let challenge = create_challenge(&state, &phone, "pin_reset").await?;
-    Ok(Json(challenge))
+    Ok(Json(create_challenge(&state, &phone, "pin_reset").await?))
 }
 
-/// `POST /v1/auth/pin/reset/verify`
 pub async fn verify_pin_reset(
     state: Inject<Wallet>,
     Json(request): Json<VerifyPinReset>,
 ) -> Result<Json<SessionResponse>, ServerError> {
     validate_pin_secret(&request.pin_secret)?;
-    let pin_secret = &request.pin_secret;
     let phone = consume_challenge(&state, &request.challenge_id, &request.code, "pin_reset").await?;
-
-    let user_id: String = sqlx::query_scalar("SELECT id FROM wallet_users WHERE phone = $1")
-        .bind(phone.e164())
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?
-        .ok_or_else(|| LeosError::NotFound("no wallet for that number".to_string()))?;
-
-    let (verifier, salt) = hash_secret(pin_secret)?;
-    sqlx::query(
-        "UPDATE wallet_users SET pin_verifier = $2, pin_salt = $3, failed_attempts = 0,
-                locked_until = NULL, updated_at = now()
-         WHERE id = $1",
-    )
-    .bind(&user_id)
-    .bind(&verifier)
-    .bind(&salt)
-    .execute(&mut *state.db.acquire().await?)
-    .await?;
-
+    let phone_raw = phone.e164();
+    let row = db::query!(state.db, "SELECT id FROM wallet_users WHERE phone = {phone_raw}")
+        .select_one()
+        .await?;
+    let row = row.ok_or_else(|| LeosError::NotFound("no wallet for that number".to_string()))?;
+    let user_id: String = row.try_get("id")?;
+    let (verifier, salt) = hash_secret(&request.pin_secret)?;
+    db::query!(state.db, "UPDATE wallet_users SET pin_verifier = {verifier}, pin_salt = {salt}, failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}").update().await?;
     issue_session(&state, &user_id, None).await.map(Json)
 }
 
-/// `POST /v1/auth/refresh`
 pub async fn refresh(
     state: Inject<Wallet>,
     Json(request): Json<RefreshRequest>,
 ) -> Result<Json<SessionResponse>, ServerError> {
     let refresh_hash = hash_token(&request.refresh_token);
-
-    let row = sqlx::query("SELECT id, user_id, expires_at, revoked_at FROM wallet_sessions WHERE refresh_hash = $1")
-        .bind(&refresh_hash)
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
-
+    let row = db::query!(
+        state.db,
+        "SELECT id, user_id, expires_at, revoked_at FROM wallet_sessions WHERE refresh_hash = {refresh_hash}"
+    )
+    .select_one()
+    .await?;
     let Some(row) = row else {
         return Err(LeosError::Unauthorized("unknown refresh token".to_string()).into());
     };
-
-    let revoked_at: Option<DateTime<Utc>> = row.get("revoked_at");
+    let revoked_at: Option<Timestamp> = row.try_get("revoked_at")?;
     if revoked_at.is_some() {
         return Err(LeosError::Unauthorized("session has been revoked".to_string()).into());
     }
-
-    let expires_at: DateTime<Utc> = row.get("expires_at");
-    if expires_at <= Utc::now() {
+    let expires_at: Timestamp = row.try_get("expires_at")?;
+    if expires_at <= laravel::now().timestamp() {
         return Err(LeosError::Unauthorized("session has expired".to_string()).into());
     }
-
-    let user_id: String = row.get("user_id");
-    let old_session_id: String = row.get("id");
-
-    // Rotate both tokens so a leaked refresh token is only good once.
+    let user_id: String = row.try_get("user_id")?;
+    let old_session_id: String = row.try_get("id")?;
     let access_token = random_token();
     let refresh_token = random_token();
-
-    sqlx::query("UPDATE wallet_sessions SET id = $2, refresh_hash = $3, expires_at = $4 WHERE id = $1")
-        .bind(&old_session_id)
-        .bind(hash_token(&access_token))
-        .bind(hash_token(&refresh_token))
-        .bind(Utc::now() + std::time::Duration::from_secs(state.config.session_ttl_seconds))
-        .execute(&mut *state.db.acquire().await?)
-        .await?;
-
+    let access_hash = hash_token(&access_token);
+    let new_refresh_hash = hash_token(&refresh_token);
+    let expires_at = laravel::now()
+        .timestamp()
+        .plus((state.config.session_ttl_seconds as i64).seconds());
+    db::query!(state.db, "UPDATE wallet_sessions SET id = {access_hash}, refresh_hash = {new_refresh_hash}, expires_at = {expires_at} WHERE id = {old_session_id}").update().await?;
     let user = load_user(&state, &user_id).await?;
     Ok(Json(SessionResponse {
         access_token,
         refresh_token,
-        expires_in: std::time::Duration::from_secs(state.config.session_ttl_seconds).as_secs() as i64,
+        expires_in: state.config.session_ttl_seconds as i64,
         user,
     }))
 }
 
-/// `POST /v1/auth/logout`
 pub async fn logout(
     state: Inject<Wallet>,
     user: crate::wallet::auth::AuthUser,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    sqlx::query("UPDATE wallet_sessions SET revoked_at = now() WHERE id = $1")
-        .bind(&user.session_id)
-        .execute(&mut *state.db.acquire().await?)
-        .await?;
+    let session_id = user.session_id;
+    db::query!(
+        state.db,
+        "UPDATE wallet_sessions SET revoked_at = now() WHERE id = {session_id}"
+    )
+    .update()
+    .await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-/// Normalizes a phone number and insists it is a mobile number.
 fn parse_mobile(raw: &str) -> Result<PhoneNumber, ServerError> {
     let phone = PhoneNumber::parse(raw).map_err(|e| LeosError::InvalidPhoneNumber(e.to_string()))?;
     if !phone.is_mobile() {
@@ -380,7 +279,6 @@ fn parse_mobile(raw: &str) -> Result<PhoneNumber, ServerError> {
     Ok(phone)
 }
 
-/// Checks the shape of a client derived PIN secret.
 pub fn validate_pin_secret(secret: &str) -> Result<(), ServerError> {
     if secret.len() != PIN_SECRET_LEN || !secret.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(LeosError::InvalidPin("the PIN secret is malformed".to_string()).into());
@@ -388,34 +286,23 @@ pub fn validate_pin_secret(secret: &str) -> Result<(), ServerError> {
     Ok(())
 }
 
-/// Creates a one-time passcode challenge.
 async fn create_challenge(
     state: &Wallet,
     phone: &PhoneNumber,
     purpose: &str,
 ) -> Result<ChallengeResponse, ServerError> {
-    let code = random_otp(crate::domain::policy::OTP_LEN);
+    let code = random_otp(crate::support::wallet::policy::OTP_LEN);
     let challenge_id = new_id("chl");
-    let expires_at = Utc::now() + std::time::Duration::from_secs(state.config.otp_ttl_seconds);
-
-    sqlx::query(
-        "INSERT INTO auth_challenges (id, phone, code_hash, purpose, expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
-    )
-    .bind(&challenge_id)
-    .bind(phone.e164())
-    .bind(hash_code(&code))
-    .bind(purpose)
-    .bind(expires_at)
-    .execute(&mut *state.db.acquire().await?)
-    .await?;
-
-    // In production this is where the SMS gateway would be called.
+    let expires_at = laravel::now()
+        .timestamp()
+        .plus((state.config.otp_ttl_seconds as i64).seconds());
+    let phone_raw = phone.e164();
+    let code_hash = hash_code(&code);
+    db::query!(state.db, "INSERT INTO auth_challenges (id, phone, code_hash, purpose, expires_at) VALUES ({challenge_id}, {phone_raw}, {code_hash}, {purpose}, {expires_at})").insert().await?;
     tracing::info!(challenge = %challenge_id, phone = %phone.masked(), purpose, "one-time passcode issued");
     if state.config.dev_mode {
         tracing::info!(code, "development one-time passcode");
     }
-
     Ok(ChallengeResponse {
         challenge_id,
         expires_at,
@@ -423,65 +310,53 @@ async fn create_challenge(
     })
 }
 
-/// Verifies a one-time passcode and consumes the challenge.
 async fn consume_challenge(
     state: &Wallet,
     challenge_id: &str,
     code: &str,
     purpose: &str,
 ) -> Result<PhoneNumber, ServerError> {
-    let row = sqlx::query(
-        "SELECT phone, code_hash, purpose, attempts, expires_at, consumed_at
-         FROM auth_challenges WHERE id = $1",
-    )
-    .bind(challenge_id)
-    .fetch_optional(&mut *state.db.acquire().await?)
-    .await?;
-
+    let row = db::query!(state.db, "SELECT phone, code_hash, purpose, attempts, expires_at, consumed_at FROM auth_challenges WHERE id = {challenge_id}").select_one().await?;
     let Some(row) = row else {
         return Err(LeosError::NotFound("unknown challenge".to_string()).into());
     };
-
-    let stored_purpose: String = row.get("purpose");
+    let stored_purpose: String = row.try_get("purpose")?;
     if stored_purpose != purpose {
         return Err(LeosError::InvalidOtp.into());
     }
-
-    let consumed_at: Option<DateTime<Utc>> = row.get("consumed_at");
+    let consumed_at: Option<Timestamp> = row.try_get("consumed_at")?;
     if consumed_at.is_some() {
         return Err(LeosError::InvalidOtp.into());
     }
-
-    let expires_at: DateTime<Utc> = row.get("expires_at");
-    if expires_at <= Utc::now() {
+    let expires_at: Timestamp = row.try_get("expires_at")?;
+    if expires_at <= laravel::now().timestamp() {
         return Err(LeosError::InvalidOtp.into());
     }
-
-    let attempts: i32 = row.get("attempts");
+    let attempts: i32 = row.try_get("attempts")?;
     if attempts >= 5 {
         return Err(LeosError::Locked("too many incorrect codes".to_string()).into());
     }
-
-    let stored_hash: String = row.get("code_hash");
+    let stored_hash: String = row.try_get("code_hash")?;
     if !constant_time_eq(&stored_hash, &hash_code(code)) {
-        sqlx::query("UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = $1")
-            .bind(challenge_id)
-            .execute(&mut *state.db.acquire().await?)
-            .await?;
+        db::query!(
+            state.db,
+            "UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = {challenge_id}"
+        )
+        .update()
+        .await?;
         return Err(LeosError::InvalidOtp.into());
     }
-
-    sqlx::query("UPDATE auth_challenges SET consumed_at = now() WHERE id = $1")
-        .bind(challenge_id)
-        .execute(&mut *state.db.acquire().await?)
-        .await?;
-
-    let phone_raw: String = row.get("phone");
+    db::query!(
+        state.db,
+        "UPDATE auth_challenges SET consumed_at = now() WHERE id = {challenge_id}"
+    )
+    .update()
+    .await?;
+    let phone_raw: String = row.try_get("phone")?;
     PhoneNumber::parse(&phone_raw)
         .map_err(|e| LeosError::Internal(format!("stored phone number is invalid: {e}")).into())
 }
 
-/// Issues a session for a user.
 pub async fn issue_session(
     state: &Wallet,
     user_id: &str,
@@ -489,47 +364,37 @@ pub async fn issue_session(
 ) -> Result<SessionResponse, ServerError> {
     let access_token = random_token();
     let refresh_token = random_token();
-
-    sqlx::query(
-        "INSERT INTO wallet_sessions (id, user_id, refresh_hash, device_label, expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
-    )
-    .bind(hash_token(&access_token))
-    .bind(user_id)
-    .bind(hash_token(&refresh_token))
-    .bind(device_label)
-    .bind(Utc::now() + std::time::Duration::from_secs(state.config.session_ttl_seconds))
-    .execute(&mut *state.db.acquire().await?)
-    .await?;
-
+    let access_hash = hash_token(&access_token);
+    let refresh_hash = hash_token(&refresh_token);
+    let expires_at = laravel::now()
+        .timestamp()
+        .plus((state.config.session_ttl_seconds as i64).seconds());
+    db::query!(state.db, "INSERT INTO wallet_sessions (id, user_id, refresh_hash, device_label, expires_at) VALUES ({access_hash}, {user_id}, {refresh_hash}, {device_label}, {expires_at})").insert().await?;
     let user = load_user(state, user_id).await?;
-
     Ok(SessionResponse {
         access_token,
         refresh_token,
-        expires_in: std::time::Duration::from_secs(state.config.session_ttl_seconds).as_secs() as i64,
+        expires_in: state.config.session_ttl_seconds as i64,
         user,
     })
 }
 
-/// Loads a user for the API.
 pub async fn load_user(state: &Wallet, user_id: &str) -> Result<UserDto, ServerError> {
-    let row = sqlx::query("SELECT id, phone, display_name, status FROM wallet_users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
-
+    let row = db::query!(
+        state.db,
+        "SELECT id, phone, display_name, status FROM wallet_users WHERE id = {user_id}"
+    )
+    .select_one()
+    .await?;
     let row = row.ok_or_else(|| LeosError::NotFound("user not found".to_string()))?;
-
     Ok(UserDto {
-        id: row.get("id"),
-        phone: row.get("phone"),
-        display_name: row.get("display_name"),
-        status: row.get("status"),
+        id: row.try_get("id")?,
+        phone: row.try_get("phone")?,
+        display_name: row.try_get("display_name")?,
+        status: row.try_get("status")?,
     })
 }
 
-/// Compares two strings without leaking their contents through timing.
 fn constant_time_eq(left: &str, right: &str) -> bool {
     if left.len() != right.len() {
         return false;
@@ -541,57 +406,43 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
     difference == 0
 }
 
-/// A verifier for numbers that are not registered, used to keep the time
-/// taken to answer a login the same either way.
 const DUMMY_VERIFIER: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Ry9J0Yy0lW2jL3VwQ0h6bFZ2Y3R0eXc";
 
-/// Verifies the PIN secret supplied with a money moving request.
-///
-/// The same rules apply as at login: too many wrong attempts lock the
-/// wallet, and the account is locked out for a cooling off period.
 pub async fn verify_pin(state: &Wallet, user_id: &str, pin_secret: &str) -> Result<(), ServerError> {
-    let row = sqlx::query("SELECT pin_verifier, failed_attempts, locked_until FROM wallet_users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
-
+    let row = db::query!(
+        state.db,
+        "SELECT pin_verifier, failed_attempts, locked_until FROM wallet_users WHERE id = {user_id}"
+    )
+    .select_one()
+    .await?;
     let Some(row) = row else {
         return Err(LeosError::Unauthorized("invalid credentials".to_string()).into());
     };
-
-    let locked_until: Option<DateTime<Utc>> = row.get("locked_until");
-    if locked_until.is_some_and(|until| until > Utc::now()) {
+    let locked_until: Option<Timestamp> = row.try_get("locked_until")?;
+    if locked_until.is_some_and(|until| until > laravel::now().timestamp()) {
         return Err(LeosError::Locked("too many incorrect attempts, try again later".to_string()).into());
     }
-
-    let verifier: String = row.get("pin_verifier");
+    let verifier: String = row.try_get("pin_verifier")?;
     if !verify_secret(pin_secret, &verifier) {
-        let failed: i32 = row.get("failed_attempts");
+        let failed: i32 = row.try_get("failed_attempts")?;
         let attempts = failed + 1;
         let lock = attempts >= MAX_PIN_ATTEMPTS;
-        sqlx::query(
-            "UPDATE wallet_users SET failed_attempts = $2, locked_until = $3, updated_at = now()
-             WHERE id = $1",
-        )
-        .bind(user_id)
-        .bind(attempts)
-        .bind(if lock { Some(Utc::now() + LOCKOUT) } else { None })
-        .execute(&mut *state.db.acquire().await?)
-        .await?;
-
+        let locked_until = if lock {
+            Some(laravel::now().timestamp().plus(LOCKOUT.num_seconds().seconds()))
+        } else {
+            None
+        };
+        db::query!(state.db, "UPDATE wallet_users SET failed_attempts = {attempts}, locked_until = {locked_until}, updated_at = now() WHERE id = {user_id}").update().await?;
         if lock {
             return Err(LeosError::Locked("too many incorrect attempts, try again later".to_string()).into());
         }
         return Err(LeosError::Unauthorized("incorrect PIN".to_string()).into());
     }
-
-    sqlx::query(
-        "UPDATE wallet_users SET failed_attempts = 0, locked_until = NULL, updated_at = now()
-         WHERE id = $1",
+    db::query!(
+        state.db,
+        "UPDATE wallet_users SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}"
     )
-    .bind(user_id)
-    .execute(&mut *state.db.acquire().await?)
+    .update()
     .await?;
-
     Ok(())
 }

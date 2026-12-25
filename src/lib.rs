@@ -1,4 +1,4 @@
-pub mod domain;
+pub mod support;
 
 #[cfg(feature = "mobile")]
 pub mod mobile;

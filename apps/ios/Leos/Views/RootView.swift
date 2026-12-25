@@ -83,7 +83,7 @@ struct PrimaryButton: View {
 ///
 /// Leos holds Leos Credits, a currency that exists only inside this
 /// project, so the amounts on screen can never be mistaken for real money.
-/// Keep this in step with `src/domain/currency.rs`.
+/// Keep this in step with `src/support/wallet/currency.rs`.
 enum Currency {
     static let symbol = "LC"
     static let name = "Leos Credits"
@@ -92,7 +92,7 @@ enum Currency {
 
 /// The notice that says what this is.
 ///
-/// Keep this in step with `src/domain/currency.rs`.
+/// Keep this in step with `src/support/wallet/currency.rs`.
 let simulationNotice = "Leos is a simulation. It holds no real money, makes no real payments, "
     + "and is not a registered financial service."
 

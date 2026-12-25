@@ -5,19 +5,16 @@
 //! user session.
 
 use crate::wallet::error::ServerError;
-use laravel::prelude::*;
-use sqlx::Acquire;
-
-use chrono::Utc;
+use laravel::db;
 use laravel::http::HeaderMap;
+use laravel::prelude::*;
 use serde::Serialize;
-use sqlx::Row;
 
-use crate::domain::error::LeosError;
-use crate::domain::ids::new_id;
-use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
-use crate::domain::money::Money;
-use crate::domain::phone::PhoneNumber;
+use crate::support::wallet::error::LeosError;
+use crate::support::wallet::ids::new_id;
+use crate::support::wallet::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::support::wallet::money::Money;
+use crate::support::wallet::phone::PhoneNumber;
 
 use crate::wallet::Wallet;
 use crate::wallet::ledger::{self, PostJournal};
@@ -47,7 +44,7 @@ pub struct VoucherResponse {
     /// The agent that issued it.
     pub agent_name: String,
     /// When it was issued.
-    pub created_at: chrono::DateTime<Utc>,
+    pub created_at: laravel::time::Timestamp,
 }
 
 /// A request to confirm that cash was handed over.
@@ -109,39 +106,41 @@ pub async fn issue_cash_in(
         return Err(LeosError::InvalidAmount("the amount must be greater than zero".to_string()).into());
     }
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
+    let mut tx = state.db.begin().await?;
 
-    let agent = sqlx::query("SELECT id, name, cash_balance FROM agents WHERE code = $1 AND active = TRUE FOR UPDATE")
-        .bind(request.agent_code.trim().to_uppercase())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| LeosError::NotFound("unknown agent code".to_string()))?;
+    let agent_code = request.agent_code.trim().to_uppercase();
+    let agent = db::query!(
+        &mut tx,
+        "SELECT id, name, cash_balance FROM agents WHERE code = {agent_code} AND active = TRUE FOR UPDATE"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| LeosError::NotFound("unknown agent code".to_string()))?;
 
-    let agent_id: String = agent.get("id");
-    let agent_name: String = agent.get("name");
-    let cash_balance: i64 = agent.get("cash_balance");
+    let agent_id: String = agent.try_get("id")?;
+    let agent_name: String = agent.try_get("name")?;
+    let cash_balance: i64 = agent.try_get("cash_balance")?;
 
     if cash_balance < amount.centavos() {
         return Err(LeosError::Conflict("the agent does not have enough cash".to_string()).into());
     }
 
-    sqlx::query("UPDATE agents SET cash_balance = cash_balance - $2 WHERE id = $1")
-        .bind(&agent_id)
-        .bind(amount.centavos())
-        .execute(&mut *tx)
-        .await?;
+    let cash_amount = amount.centavos();
+    db::query!(
+        &mut tx,
+        "UPDATE agents SET cash_balance = cash_balance - {cash_amount} WHERE id = {agent_id}"
+    )
+    .update()
+    .await?;
 
     let voucher_code = super::cash::new_voucher_code();
-    sqlx::query(
+    let voucher_id = new_id("vch");
+    db::query!(
+        &mut tx,
         "INSERT INTO vouchers (id, agent_id, reference, amount, status)
-         VALUES ($1, $2, $3, $4, 'issued')",
+         VALUES ({voucher_id}, {agent_id}, {voucher_code}, {cash_amount}, 'issued')"
     )
-    .bind(new_id("vch"))
-    .bind(&agent_id)
-    .bind(&voucher_code)
-    .bind(amount.centavos())
-    .execute(&mut *tx)
+    .insert()
     .await?;
     tx.commit().await?;
 
@@ -156,7 +155,7 @@ pub async fn issue_cash_in(
         voucher_code,
         amount: amount.to_string(),
         agent_name,
-        created_at: Utc::now(),
+        created_at: laravel::now().timestamp(),
     }))
 }
 
@@ -167,24 +166,27 @@ pub async fn list_pending_payouts(
 ) -> Result<Json<Vec<PendingPayout>>, ServerError> {
     check_partner_key(&state, &headers)?;
 
-    let rows = sqlx::query(
+    let rows = db::query!(
+        state.db,
         "SELECT p.reference, p.amount, u.phone
          FROM payouts p
          JOIN wallet_users u ON u.id = p.user_id
          WHERE p.status = 'pending'
-         ORDER BY p.created_at ASC",
+         ORDER BY p.created_at ASC"
     )
-    .fetch_all(&mut *state.db.acquire().await?)
+    .select()
     .await?;
 
     let payouts = rows
         .into_iter()
-        .map(|row| PendingPayout {
-            reference: row.get("reference"),
-            amount: Money::from_centavos(row.get::<i64, _>("amount")).to_string(),
-            customer_phone: row.get("phone"),
+        .map(|row| {
+            Ok(PendingPayout {
+                reference: row.try_get("reference")?,
+                amount: Money::from_centavos(row.try_get("amount")?).to_string(),
+                customer_phone: row.try_get("phone")?,
+            })
         })
-        .collect();
+        .collect::<laravel::Result<Vec<_>>>()?;
 
     Ok(Json(payouts))
 }
@@ -197,22 +199,24 @@ pub async fn confirm_payout(
 ) -> Result<Json<PayoutResponse>, ServerError> {
     check_partner_key(&state, &headers)?;
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
+    let mut tx = state.db.begin().await?;
 
-    let row = sqlx::query("SELECT id, user_id, amount, fee, status FROM payouts WHERE reference = $1 FOR UPDATE")
-        .bind(request.reference.trim())
-        .fetch_optional(&mut *tx)
-        .await?;
+    let reference = request.reference.trim();
+    let row = db::query!(
+        &mut tx,
+        "SELECT id, user_id, amount, fee, status FROM payouts WHERE reference = {reference} FOR UPDATE"
+    )
+    .select_one()
+    .await?;
 
     let Some(row) = row else {
         return Err(LeosError::NotFound("no payout with that reference".to_string()).into());
     };
 
-    let payout_id: String = row.get("id");
-    let amount: i64 = row.get("amount");
-    let fee: i64 = row.get("fee");
-    let status: String = row.get("status");
+    let payout_id: String = row.try_get("id")?;
+    let amount: i64 = row.try_get("amount")?;
+    let fee: i64 = row.try_get("fee")?;
+    let status: String = row.try_get("status")?;
 
     if status == "completed" {
         return Ok(Json(PayoutResponse {
@@ -223,15 +227,18 @@ pub async fn confirm_payout(
         }));
     }
 
-    let agent = sqlx::query("SELECT id, name, cash_balance FROM agents WHERE code = $1 AND active = TRUE FOR UPDATE")
-        .bind(request.agent_code.trim().to_uppercase())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| LeosError::NotFound("unknown agent code".to_string()))?;
+    let agent_code = request.agent_code.trim().to_uppercase();
+    let agent = db::query!(
+        &mut tx,
+        "SELECT id, name, cash_balance FROM agents WHERE code = {agent_code} AND active = TRUE FOR UPDATE"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| LeosError::NotFound("unknown agent code".to_string()))?;
 
-    let agent_id: String = agent.get("id");
-    let agent_name: String = agent.get("name");
-    let cash_balance: i64 = agent.get("cash_balance");
+    let agent_id: String = agent.try_get("id")?;
+    let agent_name: String = agent.try_get("name")?;
+    let cash_balance: i64 = agent.try_get("cash_balance")?;
 
     let net = amount - fee;
     if cash_balance < net {
@@ -264,23 +271,27 @@ pub async fn confirm_payout(
     )
     .await?;
 
-    sqlx::query("UPDATE payouts SET status = 'completed', completed_at = now(), agent_id = $2 WHERE id = $1")
-        .bind(&payout_id)
-        .bind(&agent_id)
-        .execute(&mut *tx)
-        .await?;
+    db::query!(
+        &mut tx,
+        "UPDATE payouts SET status = 'completed', completed_at = now(), agent_id = {agent_id} WHERE id = {payout_id}"
+    )
+    .update()
+    .await?;
 
-    sqlx::query("UPDATE agents SET cash_balance = cash_balance + $2 WHERE id = $1")
-        .bind(&agent_id)
-        .bind(net)
-        .execute(&mut *tx)
-        .await?;
+    db::query!(
+        &mut tx,
+        "UPDATE agents SET cash_balance = cash_balance + {net} WHERE id = {agent_id}"
+    )
+    .update()
+    .await?;
 
     // The original reservation journal is now settled.
-    sqlx::query("UPDATE journals SET status = 'completed' WHERE reference = $1")
-        .bind(request.reference.trim())
-        .execute(&mut *tx)
-        .await?;
+    db::query!(
+        &mut tx,
+        "UPDATE journals SET status = 'completed' WHERE reference = {reference}"
+    )
+    .update()
+    .await?;
     tx.commit().await?;
 
     Ok(Json(PayoutResponse {

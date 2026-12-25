@@ -53,6 +53,9 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            - name: Create wallet test database
+              run: PGPASSWORD=password createdb --host 127.0.0.1 --username postgres leos_wallet_tests
+
             - name: Test
               run: cargo test --workspace
 

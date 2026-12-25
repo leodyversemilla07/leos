@@ -1,5 +1,5 @@
-use crate::domain::currency::SIMULATION_NOTICE;
-use crate::domain::{money::Money, phone::PhoneNumber};
+use crate::support::wallet::currency::SIMULATION_NOTICE;
+use crate::support::wallet::{money::Money, phone::PhoneNumber};
 use laravel::config::Section;
 use laravel::console::{Console, command};
 

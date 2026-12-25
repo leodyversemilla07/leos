@@ -1,9 +1,7 @@
-//! Shared wallet domain
+//! Shared wallet types and rules.
 //!
-//! Shared domain logic for the Leos wallet. This module has no I/O, no
-//! database and no network dependencies so that the same rules can be
-//! enforced by the server, by the on-device Rust core and by the simulators
-//! without drift.
+//! This module has no I/O, database, or network dependencies so the server,
+//! on-device Rust core, and simulators can enforce the same rules.
 //!
 //! What lives here:
 //!

@@ -7,11 +7,11 @@
 
 use serde_json::{Value, json};
 
-use crate::domain::money::Money;
-use crate::domain::phone::PhoneNumber;
-use crate::domain::pin::derive_secret;
-use crate::domain::policy::validate_pin;
-use crate::domain::qr::MerchantQr;
+use crate::support::wallet::money::Money;
+use crate::support::wallet::phone::PhoneNumber;
+use crate::support::wallet::pin::derive_secret;
+use crate::support::wallet::policy::validate_pin;
+use crate::support::wallet::qr::MerchantQr;
 
 use super::api::ApiClient;
 use super::error::ClientError;

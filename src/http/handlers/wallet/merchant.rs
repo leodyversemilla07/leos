@@ -1,19 +1,17 @@
 //! QR pay: paying a merchant by scanning their QR code.
 
 use crate::wallet::error::ServerError;
+use laravel::db;
 use laravel::prelude::*;
-use sqlx::Acquire;
 
-use chrono::Utc;
 use serde::Serialize;
-use sqlx::Row;
 
-use crate::domain::error::LeosError;
-use crate::domain::ids::{new_id, new_reference};
-use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
-use crate::domain::money::Money;
-use crate::domain::policy::WalletPolicy;
-use crate::domain::qr::MerchantQr;
+use crate::support::wallet::error::LeosError;
+use crate::support::wallet::ids::{new_id, new_reference};
+use crate::support::wallet::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::support::wallet::money::Money;
+use crate::support::wallet::policy::WalletPolicy;
+use crate::support::wallet::qr::MerchantQr;
 
 use super::account::TransactionDto;
 use super::auth::verify_pin;
@@ -61,19 +59,23 @@ pub struct PayRequest {
 
 /// `GET /v1/merchants`
 pub async fn list_merchants(state: Inject<Wallet>) -> Result<Json<MerchantList>, ServerError> {
-    let rows = sqlx::query("SELECT id, name, city, qr_payload FROM merchants WHERE active = TRUE ORDER BY name")
-        .fetch_all(&mut *state.db.acquire().await?)
-        .await?;
-
+    let rows = db::query!(
+        state.db,
+        "SELECT id, name, city, qr_payload FROM merchants WHERE active = TRUE ORDER BY name"
+    )
+    .select()
+    .await?;
     let merchants = rows
         .into_iter()
-        .map(|row| MerchantDto {
-            id: row.get("id"),
-            name: row.get("name"),
-            city: row.get("city"),
-            qr_payload: row.get("qr_payload"),
+        .map(|row| {
+            Ok(MerchantDto {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                city: row.try_get("city")?,
+                qr_payload: row.try_get("qr_payload")?,
+            })
         })
-        .collect();
+        .collect::<laravel::Result<Vec<_>>>()?;
 
     Ok(Json(MerchantList { merchants }))
 }
@@ -86,8 +88,7 @@ pub async fn pay(
 ) -> Result<Json<TransactionDto>, ServerError> {
     idempotency::validate_key(&request.idempotency_key)?;
 
-    let mut connection = state.db.acquire().await?;
-    match idempotency::claim(&mut connection, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
+    match idempotency::claim(&state.db, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
         Claim::Replay(response) => {
             return serde_json::from_value(response)
                 .map(Json)
@@ -166,8 +167,10 @@ pub async fn pay(
         });
     }
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
+    let merchant_id = &merchant.0;
+    let merchant_name = &merchant.1;
+    let fee_centavos = fee.centavos();
+    let mut tx = state.db.begin().await?;
     ledger::post_journal(
         &mut tx,
         &PostJournal {
@@ -177,9 +180,9 @@ pub async fn pay(
             reference: reference.clone(),
             memo: qr.merchant_name.clone(),
             metadata: serde_json::json!({
-                "merchant_id": merchant.0,
-                "merchant_name": merchant.1,
-                "fee": fee.centavos(),
+                "merchant_id": merchant_id,
+                "merchant_name": merchant_name,
+                "fee": fee_centavos,
             }),
             postings,
         },
@@ -198,19 +201,12 @@ pub async fn pay(
         counterparty_phone: None,
         counterparty_name: Some(merchant.1),
         note: qr.merchant_name,
-        created_at: Utc::now(),
+        created_at: laravel::now().timestamp(),
     };
 
     let payload =
         serde_json::to_value(&response).map_err(|e| LeosError::Internal(format!("could not encode response: {e}")))?;
-    idempotency::store(
-        &mut connection,
-        &user.user_id,
-        ENDPOINT,
-        &request.idempotency_key,
-        &payload,
-    )
-    .await?;
+    idempotency::store(&state.db, &user.user_id, ENDPOINT, &request.idempotency_key, &payload).await?;
 
     Ok(Json(response))
 }
@@ -219,21 +215,27 @@ pub async fn pay(
 ///
 /// Returns the merchant identifier and name.
 async fn find_merchant(state: &Wallet, qr: &MerchantQr, raw_payload: &str) -> Result<(String, String), ServerError> {
-    if let Some(merchant_id) = qr.merchant_id() {
-        let row = sqlx::query("SELECT id, name FROM merchants WHERE id = $1 AND active = TRUE")
-            .bind(merchant_id)
-            .fetch_optional(&mut *state.db.acquire().await?)
-            .await?;
-        if let Some(row) = row {
-            return Ok((row.get("id"), row.get("name")));
-        }
+    if let Some(merchant_id) = qr.merchant_id()
+        && let Some(row) = db::query!(
+            state.db,
+            "SELECT id, name FROM merchants WHERE id = {merchant_id} AND active = TRUE"
+        )
+        .select_one()
+        .await?
+    {
+        return Ok((row.try_get("id")?, row.try_get("name")?));
     }
 
-    let row = sqlx::query("SELECT id, name FROM merchants WHERE qr_payload = $1 AND active = TRUE")
-        .bind(raw_payload.trim())
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?;
+    let payload = raw_payload.trim();
+    let row = db::query!(
+        state.db,
+        "SELECT id, name FROM merchants WHERE qr_payload = {payload} AND active = TRUE"
+    )
+    .select_one()
+    .await?;
 
-    row.map(|row| (row.get("id"), row.get("name")))
-        .ok_or_else(|| LeosError::NotFound("that merchant does not accept Leos payments".to_string()).into())
+    match row {
+        Some(row) => Ok((row.try_get("id")?, row.try_get("name")?)),
+        None => Err(LeosError::NotFound("that merchant does not accept Leos payments".to_string()).into()),
+    }
 }

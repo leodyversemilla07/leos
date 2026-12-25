@@ -18,7 +18,7 @@ fn main() {
         .unwrap_or_else(|| "leos-demo-device-secret-000001".to_string());
     let salt = arguments.next().unwrap_or_else(|| "leos-demo-salt-0001".to_string());
 
-    match app::domain::pin::derive_secret(&pin, &device_secret, &salt) {
+    match app::support::wallet::pin::derive_secret(&pin, &device_secret, &salt) {
         Ok(secret) => println!("{secret}"),
         Err(error) => {
             eprintln!("the secret could not be derived: {error}");

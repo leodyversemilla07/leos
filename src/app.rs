@@ -19,7 +19,7 @@ pub fn configure() -> ApplicationBuilder {
             services.singleton(async |app| {
                 let database = app.resolve::<laravel::db::DatabaseManager>().await?;
                 Ok(Wallet {
-                    db: database.default_connection()?.typed()?,
+                    db: database.default_connection()?,
                     config: app.config().section::<crate::config::wallet::WalletConfig>().clone(),
                 })
             });

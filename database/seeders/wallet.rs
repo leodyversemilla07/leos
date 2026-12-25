@@ -1,14 +1,13 @@
 //! Demo data: partner agents, merchants and the float they need to operate.
 
 use crate::wallet::error::ServerError;
-use laravel::db::{default_connection_for, seeder};
-use sqlx::{Acquire, Postgres, Transaction};
+use laravel::db::{self, Transaction, seeder};
 
-use crate::domain::ids::new_id;
-use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
-use crate::domain::money::Money;
-use crate::domain::pin::derive_secret;
-use crate::domain::qr::MerchantQr;
+use crate::support::wallet::ids::new_id;
+use crate::support::wallet::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::support::wallet::money::Money;
+use crate::support::wallet::pin::derive_secret;
+use crate::support::wallet::qr::MerchantQr;
 
 use crate::wallet::auth::hash_secret;
 use crate::wallet::ledger::{self, PostJournal};
@@ -41,20 +40,14 @@ pub const DEMO_WALLETS: &[DemoWallet] = &[
 /// nothing.
 #[seeder]
 pub async fn wallet() -> laravel::Result<()> {
-    default_connection_for::<Postgres>()?
-        .transaction(async |tx| {
-            let mut connection = tx.native().await?;
-            let mut tx = connection.begin().await?;
-            seed(&mut tx)
-                .await
-                .map_err(|error| laravel::Error::msg(error.to_string()))?;
-            tx.commit().await?;
-            Ok(())
-        })
-        .await
+    db::transaction(async |tx| {
+        seed(tx).await?;
+        Ok(())
+    })
+    .await
 }
 
-async fn seed(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
+async fn seed(tx: &mut Transaction<'_>) -> Result<(), ServerError> {
     seed_agents(tx).await?;
     seed_merchants(tx).await?;
     seed_float(tx).await?;
@@ -63,7 +56,7 @@ async fn seed(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
 }
 
 /// Creates the partner agents.
-async fn seed_agents(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
+async fn seed_agents(tx: &mut Transaction<'_>) -> Result<(), ServerError> {
     let agents = [
         (
             demo::AGENT_CODE,
@@ -76,17 +69,14 @@ async fn seed_agents(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerErr
     ];
 
     for (code, name, address, balance) in agents {
-        sqlx::query(
+        let id = new_id("agt");
+        db::query!(
+            tx,
             "INSERT INTO agents (id, code, name, address, cash_balance)
-             VALUES ($1, $2, $3, $4, $5)
+             VALUES ({id}, {code}, {name}, {address}, {balance})
              ON CONFLICT (code) DO NOTHING",
         )
-        .bind(new_id("agt"))
-        .bind(code)
-        .bind(name)
-        .bind(address)
-        .bind(balance)
-        .execute(&mut **tx)
+        .insert()
         .await?;
     }
 
@@ -94,7 +84,7 @@ async fn seed_agents(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerErr
 }
 
 /// Creates the merchants that accept QR payments.
-async fn seed_merchants(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
+async fn seed_merchants(tx: &mut Transaction<'_>) -> Result<(), ServerError> {
     let merchants = [
         ("MERCHANT-000123", "Kasambahay Kitchen", "Mandaluyong"),
         ("MERCHANT-000456", "Brew and Bean", "Makati"),
@@ -103,16 +93,14 @@ async fn seed_merchants(tx: &mut Transaction<'_, Postgres>) -> Result<(), Server
 
     for (id, name, city) in merchants {
         let qr = MerchantQr::leos_merchant(id, name, city, None);
-        sqlx::query(
+        let qr_payload = qr.to_payload();
+        db::query!(
+            tx,
             "INSERT INTO merchants (id, name, city, qr_payload)
-             VALUES ($1, $2, $3, $4)
+             VALUES ({id}, {name}, {city}, {qr_payload})
              ON CONFLICT (id) DO NOTHING",
         )
-        .bind(id)
-        .bind(name)
-        .bind(city)
-        .bind(qr.to_payload())
-        .execute(&mut **tx)
+        .insert()
         .await?;
     }
 
@@ -125,10 +113,14 @@ async fn seed_merchants(tx: &mut Transaction<'_, Postgres>) -> Result<(), Server
 /// a balance to draw top-ups from. Both come from the platform's capital:
 /// the platform raises capital into its bank account, then moves part of it
 /// out to the agents who hold cash for customers.
-async fn seed_float(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
-    let already: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_balances WHERE account_id = 'cash:agents'")
-        .fetch_one(&mut **tx)
-        .await?;
+async fn seed_float(tx: &mut Transaction<'_>) -> Result<(), ServerError> {
+    let already = db::query!(
+        tx,
+        "SELECT COUNT(*) FROM account_balances WHERE account_id = 'cash:agents'"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
 
     if already > 0 {
         return Ok(());
@@ -190,14 +182,13 @@ async fn seed_float(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerErro
 }
 
 /// Creates the demo wallets with a known PIN.
-async fn seed_wallets(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerError> {
+async fn seed_wallets(tx: &mut Transaction<'_>) -> Result<(), ServerError> {
     let secret = derive_secret(demo::PIN, demo::DEVICE_SECRET, demo::SALT)?;
     let (verifier, salt) = hash_secret(&secret)?;
 
     for wallet in DEMO_WALLETS {
-        let exists: Option<String> = sqlx::query_scalar("SELECT id FROM wallet_users WHERE phone = $1")
-            .bind(wallet.phone)
-            .fetch_optional(&mut **tx)
+        let exists = db::query!(tx, "SELECT id FROM wallet_users WHERE phone = {wallet.phone}")
+            .select_one()
             .await?;
         if exists.is_some() {
             continue;
@@ -205,16 +196,12 @@ async fn seed_wallets(tx: &mut Transaction<'_, Postgres>) -> Result<(), ServerEr
 
         let user_id = new_id("usr");
 
-        sqlx::query(
+        db::query!(
+            tx,
             "INSERT INTO wallet_users (id, phone, display_name, status, pin_verifier, pin_salt)
-             VALUES ($1, $2, $3, 'active', $4, $5)",
+             VALUES ({user_id}, {wallet.phone}, {wallet.name}, 'active', {verifier}, {salt})",
         )
-        .bind(&user_id)
-        .bind(wallet.phone)
-        .bind(wallet.name)
-        .bind(&verifier)
-        .bind(&salt)
-        .execute(&mut **tx)
+        .insert()
         .await?;
 
         ledger::ensure_user_account(tx, &user_id).await?;

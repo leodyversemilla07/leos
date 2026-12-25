@@ -1,17 +1,17 @@
 //! Person to person transfers between Leos wallets.
 
 use crate::wallet::error::ServerError;
+use laravel::db;
 use laravel::prelude::*;
-use sqlx::Acquire;
 
 use chrono::Utc;
 
-use crate::domain::error::LeosError;
-use crate::domain::ids::{new_id, new_reference};
-use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
-use crate::domain::money::Money;
-use crate::domain::phone::PhoneNumber;
-use crate::domain::policy::WalletPolicy;
+use crate::support::wallet::error::LeosError;
+use crate::support::wallet::ids::{new_id, new_reference};
+use crate::support::wallet::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::support::wallet::money::Money;
+use crate::support::wallet::phone::PhoneNumber;
+use crate::support::wallet::policy::WalletPolicy;
 
 use super::account::TransactionDto;
 use super::auth::verify_pin;
@@ -48,8 +48,8 @@ pub async fn transfer(
     idempotency::validate_key(&request.idempotency_key)?;
 
     // Claim the key before doing any work so a retry cannot double spend.
-    let mut connection = state.db.acquire().await?;
-    match idempotency::claim(&mut connection, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
+    let mut connection = state.db.clone();
+    match idempotency::claim(&connection, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
         Claim::Replay(response) => {
             return serde_json::from_value(response)
                 .map(Json)
@@ -83,17 +83,16 @@ pub async fn transfer(
         .into());
     }
 
-    let recipient_id: String = sqlx::query_scalar("SELECT id FROM wallet_users WHERE phone = $1 AND status = 'active'")
-        .bind(recipient_phone.e164())
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?
-        .ok_or_else(|| LeosError::NotFound("the recipient does not have a Leos wallet".to_string()))?;
-
-    let recipient_name: Option<String> = sqlx::query_scalar("SELECT display_name FROM wallet_users WHERE id = $1")
-        .bind(&recipient_id)
-        .fetch_optional(&mut *state.db.acquire().await?)
-        .await?
-        .flatten();
+    let phone = recipient_phone.e164();
+    let recipient = db::query!(
+        state.db,
+        "SELECT id, display_name FROM wallet_users WHERE phone = {phone} AND status = 'active'"
+    )
+    .select_one()
+    .await?
+    .ok_or_else(|| LeosError::NotFound("the recipient does not have a Leos wallet".to_string()))?;
+    let recipient_id: String = recipient.try_get("id")?;
+    let recipient_name: Option<String> = recipient.try_get("display_name")?;
 
     let sender_account = ledger::user_account(&user.user_id);
     let now = Utc::now();
@@ -144,8 +143,7 @@ pub async fn transfer(
         });
     }
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
+    let mut tx = state.db.begin().await?;
     ledger::post_journal(
         &mut tx,
         &PostJournal {
@@ -166,6 +164,7 @@ pub async fn transfer(
     .await?;
     tx.commit().await?;
 
+    let created_at: laravel::time::Timestamp = laravel::now().timestamp();
     let response = TransactionDto {
         id: journal_id,
         transaction_type: "transfer".to_string(),
@@ -177,19 +176,12 @@ pub async fn transfer(
         counterparty_phone: Some(recipient_phone.e164().to_string()),
         counterparty_name: recipient_name,
         note: request.note,
-        created_at: Utc::now(),
+        created_at,
     };
 
     let payload =
         serde_json::to_value(&response).map_err(|e| LeosError::Internal(format!("could not encode response: {e}")))?;
-    idempotency::store(
-        &mut connection,
-        &user.user_id,
-        ENDPOINT,
-        &request.idempotency_key,
-        &payload,
-    )
-    .await?;
+    idempotency::store(&connection, &user.user_id, ENDPOINT, &request.idempotency_key, &payload).await?;
 
     Ok(Json(response))
 }

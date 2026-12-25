@@ -6,18 +6,17 @@
 //! the customer a reference to collect at an agent.
 
 use crate::wallet::error::ServerError;
+use laravel::db;
 use laravel::prelude::*;
-use sqlx::Acquire;
 
-use chrono::{DateTime, Utc};
+use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 
-use crate::domain::error::LeosError;
-use crate::domain::ids::{new_id, new_reference, random_code};
-use crate::domain::ledger::{Direction, Posting, TransactionStatus, TransactionType};
-use crate::domain::money::Money;
-use crate::domain::policy::WalletPolicy;
+use crate::support::wallet::error::LeosError;
+use crate::support::wallet::ids::{new_id, new_reference, random_code};
+use crate::support::wallet::ledger::{Direction, Posting, TransactionStatus, TransactionType};
+use crate::support::wallet::money::Money;
+use crate::support::wallet::policy::WalletPolicy;
 
 use super::account::TransactionDto;
 use super::auth::verify_pin;
@@ -77,7 +76,7 @@ pub struct CashOutResponse {
     /// Where to collect the money.
     pub instructions: String,
     /// When the request was made.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// A request to redeem a cash-in voucher.
@@ -99,20 +98,24 @@ pub struct RedeemResponse {
 
 /// `GET /v1/agents`
 pub async fn list_agents(state: Inject<Wallet>) -> Result<Json<AgentList>, ServerError> {
-    let rows = sqlx::query("SELECT id, code, name, address, active FROM agents WHERE active = TRUE ORDER BY name")
-        .fetch_all(&mut *state.db.acquire().await?)
-        .await?;
-
+    let rows = db::query!(
+        state.db,
+        "SELECT id, code, name, address, active FROM agents WHERE active = TRUE ORDER BY name"
+    )
+    .select()
+    .await?;
     let agents = rows
         .into_iter()
-        .map(|row| AgentDto {
-            id: row.get("id"),
-            code: row.get("code"),
-            name: row.get("name"),
-            address: row.get("address"),
-            active: row.get("active"),
+        .map(|row| {
+            Ok(AgentDto {
+                id: row.try_get("id")?,
+                code: row.try_get("code")?,
+                name: row.try_get("name")?,
+                address: row.try_get("address")?,
+                active: row.try_get("active")?,
+            })
         })
-        .collect();
+        .collect::<laravel::Result<Vec<_>>>()?;
 
     Ok(Json(AgentList { agents }))
 }
@@ -125,8 +128,7 @@ pub async fn cash_out(
 ) -> Result<Json<CashOutResponse>, ServerError> {
     idempotency::validate_key(&request.idempotency_key)?;
 
-    let mut connection = state.db.acquire().await?;
-    match idempotency::claim(&mut connection, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
+    match idempotency::claim(&state.db, &user.user_id, ENDPOINT, &request.idempotency_key).await? {
         Claim::Replay(response) => {
             return serde_json::from_value(response)
                 .map(Json)
@@ -178,8 +180,10 @@ pub async fn cash_out(
         },
     ];
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
+    let user_id = &user.user_id;
+    let amount_centavos = amount.centavos();
+    let fee_centavos = fee.centavos();
+    let mut tx = state.db.begin().await?;
     ledger::post_journal(
         &mut tx,
         &PostJournal {
@@ -188,23 +192,13 @@ pub async fn cash_out(
             status: TransactionStatus::Pending,
             reference: reference.clone(),
             memo: Some("Cash out".to_string()),
-            metadata: serde_json::json!({ "fee": fee.centavos() }),
+            metadata: serde_json::json!({ "fee": fee_centavos }),
             postings,
         },
     )
     .await?;
-
-    sqlx::query(
-        "INSERT INTO payouts (id, user_id, reference, amount, fee, status)
-         VALUES ($1, $2, $3, $4, $5, 'pending')",
-    )
-    .bind(&payout_id)
-    .bind(&user.user_id)
-    .bind(&reference)
-    .bind(amount.centavos())
-    .bind(fee.centavos())
-    .execute(&mut *tx)
-    .await?;
+    db::query!(tx, "INSERT INTO payouts (id, user_id, reference, amount, fee, status) VALUES ({payout_id}, {user_id}, {reference}, {amount_centavos}, {fee_centavos}, 'pending')")
+        .insert().await?;
     tx.commit().await?;
 
     let response = CashOutResponse {
@@ -216,19 +210,12 @@ pub async fn cash_out(
             "Present reference {reference} at any Leos partner agent to collect {}.",
             net.to_display_string()
         ),
-        created_at: Utc::now(),
+        created_at: laravel::now().timestamp(),
     };
 
     let payload =
         serde_json::to_value(&response).map_err(|e| LeosError::Internal(format!("could not encode response: {e}")))?;
-    idempotency::store(
-        &mut connection,
-        &user.user_id,
-        ENDPOINT,
-        &request.idempotency_key,
-        &payload,
-    )
-    .await?;
+    idempotency::store(&state.db, &user.user_id, ENDPOINT, &request.idempotency_key, &payload).await?;
 
     Ok(Json(response))
 }
@@ -244,29 +231,25 @@ pub async fn redeem_voucher(
         return Err(LeosError::InvalidRequest("the voucher code is empty".to_string()).into());
     }
 
-    let mut writer = state.db.acquire().await?;
-    let mut tx = writer.begin().await?;
-
-    let row = sqlx::query("SELECT id, agent_id, amount, status FROM vouchers WHERE reference = $1 FOR UPDATE")
-        .bind(&code)
-        .fetch_optional(&mut *tx)
-        .await?;
-
+    let user_id = &user.user_id;
+    let mut tx = state.db.begin().await?;
+    let row = db::query!(
+        tx,
+        "SELECT id, agent_id, amount, status FROM vouchers WHERE reference = {code} FOR UPDATE"
+    )
+    .select_one()
+    .await?;
     let Some(row) = row else {
         return Err(LeosError::NotFound("that voucher code was not found".to_string()).into());
     };
-
-    let status: String = row.get("status");
+    let status: String = row.try_get("status")?;
     if status != "issued" {
         return Err(LeosError::Conflict("that voucher has already been used".to_string()).into());
     }
-
-    let amount = Money::from_centavos(row.get::<i64, _>("amount"));
-    let voucher_id: String = row.get("id");
-
+    let amount = Money::from_centavos(row.try_get::<i64>("amount")?);
+    let voucher_id: String = row.try_get("id")?;
     let journal_id = new_id("txn");
     let reference = new_reference();
-
     ledger::post_journal(
         &mut tx,
         &PostJournal {
@@ -283,7 +266,7 @@ pub async fn redeem_voucher(
                     amount,
                 },
                 Posting {
-                    account: ledger::user_account(&user.user_id),
+                    account: ledger::user_account(user_id),
                     direction: Direction::Credit,
                     amount,
                 },
@@ -291,12 +274,12 @@ pub async fn redeem_voucher(
         },
     )
     .await?;
-
-    sqlx::query("UPDATE vouchers SET status = 'redeemed', redeemed_at = now(), user_id = $2 WHERE id = $1")
-        .bind(&voucher_id)
-        .bind(&user.user_id)
-        .execute(&mut *tx)
-        .await?;
+    db::query!(
+        tx,
+        "UPDATE vouchers SET status = 'redeemed', redeemed_at = now(), user_id = {user_id} WHERE id = {voucher_id}"
+    )
+    .update()
+    .await?;
     tx.commit().await?;
 
     Ok(Json(RedeemResponse {
@@ -311,7 +294,7 @@ pub async fn redeem_voucher(
             counterparty_phone: None,
             counterparty_name: Some("Cash agent".to_string()),
             note: Some(format!("Cash in via agent {code}")),
-            created_at: Utc::now(),
+            created_at: laravel::now().timestamp(),
         },
         amount: amount.to_string(),
     }))

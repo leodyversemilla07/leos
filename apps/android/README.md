@@ -109,7 +109,7 @@ send.
 
 The currency symbol and the simulation notice are constants in
 `ui/components/Common.kt`, kept in step with
-`src/domain/currency.rs`.
+`src/support/wallet/currency.rs`.
 
 ## The camera
 

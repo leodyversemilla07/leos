@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::money::Money;
+use crate::support::wallet::money::Money;
 
 /// A response from the challenge endpoints.
 #[derive(Debug, Clone, Serialize, Deserialize)]

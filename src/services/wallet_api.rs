@@ -1,4 +1,4 @@
-use crate::domain::{ids::new_id, money::Money, phone::PhoneNumber, pin::derive_secret};
+use crate::support::wallet::{ids::new_id, money::Money, phone::PhoneNumber, pin::derive_secret};
 use laravel::http::client::{Client, PendingRequest, reqwest};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};

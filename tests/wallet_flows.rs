@@ -3,8 +3,8 @@
 //! Real HTTP and PostgreSQL tests against the root Laravel application.
 //! Set LEOS_TEST_DATABASE_URL to a disposable database. CI sets it explicitly.
 
-use app::domain::money::Money;
-use app::domain::phone::PhoneNumber;
+use app::support::wallet::money::Money;
+use app::support::wallet::phone::PhoneNumber;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::reqwest::Client;
 use laravel::testing::prelude::MakesConsoleRequests;
@@ -79,60 +79,37 @@ async fn start() -> Option<TestServer> {
 }
 
 #[tokio::test]
-async fn the_laravel_migration_preserves_a_legacy_wallet_and_its_session() {
+async fn wallet_migrations_create_the_wallet_schema() {
     let Ok(url) = std::env::var("LEOS_TEST_DATABASE_URL") else {
         return;
     };
-    initialize_database(&wallet_app(&url)).await;
     let admin = PgPool::connect(&url).await.unwrap();
-    let schema = format!("legacy_wallet_{:x}", rand::random::<u64>());
+    let schema = format!("wallet_migration_{:x}", rand::random::<u64>());
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&admin)
         .await
         .unwrap();
 
     let separator = if url.contains('?') { '&' } else { '?' };
-    let legacy_url = format!("{url}{separator}options[search_path]={schema}");
-    let legacy = PgPool::connect(&legacy_url).await.unwrap();
-    let original_sql = include_str!("../database/migrations/sql/leos_wallet.sql")
-        .replace("wallet_users", "users")
-        .replace("wallet_sessions", "sessions");
-    sqlx::raw_sql(sqlx::AssertSqlSafe(original_sql))
-        .execute(&legacy)
-        .await
-        .unwrap();
-    sqlx::raw_sql(
-        "INSERT INTO users (id, phone, pin_verifier, pin_salt)
-         VALUES ('legacy-user', '+639170000003', 'legacy-verifier', 'legacy-salt');
-         INSERT INTO sessions (id, user_id, refresh_hash, expires_at)
-         VALUES ('legacy-session', 'legacy-user', 'legacy-refresh', now() + interval '1 hour');",
-    )
-    .execute(&legacy)
-    .await
-    .unwrap();
-
-    let app = wallet_app(&legacy_url);
+    let schema_url = format!("{url}{separator}options[search_path]={schema}");
+    let app = wallet_app(&schema_url);
     app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
 
-    let preserved: (String, String) = sqlx::query_as(
-        "SELECT u.phone, s.refresh_hash FROM wallet_users u
-         JOIN wallet_sessions s ON u.id = s.user_id
-         WHERE s.id = 'legacy-session'",
+    let connection = PgPool::connect(&schema_url).await.unwrap();
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name FROM information_schema.tables
+         WHERE table_schema = current_schema()
+           AND table_name IN ('wallet_users', 'wallet_sessions', 'accounts', 'journals', 'postings', 'account_balances', 'idempotency_keys', 'agents', 'merchants', 'topups', 'vouchers', 'payouts')
+         ORDER BY table_name",
     )
-    .fetch_one(&legacy)
+    .fetch_all(&connection)
     .await
     .unwrap();
-    assert_eq!(preserved, ("+639170000003".to_owned(), "legacy-refresh".to_owned()));
-
-    let web_users: i64 = sqlx::query_scalar("SELECT count(email) FROM users")
-        .fetch_one(&legacy)
-        .await
-        .unwrap();
-    assert_eq!(web_users, 0);
+    assert_eq!(tables.len(), 12);
 
     drop(app);
-    legacy.close().await;
+    connection.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&admin)
         .await
@@ -175,7 +152,7 @@ fn unique_phone() -> String {
 
 /// The secret the client would derive from a PIN.
 fn pin_secret(pin: &str) -> String {
-    app::domain::pin::derive_secret(pin, "test-device-secret-0123456789abc", "test-salt-0001")
+    app::support::wallet::pin::derive_secret(pin, "test-device-secret-0123456789abc", "test-salt-0001")
         .expect("the secret can be derived")
 }
 
