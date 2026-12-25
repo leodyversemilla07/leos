@@ -91,7 +91,7 @@ async fn wallet_migrations_create_the_wallet_schema() {
         .unwrap();
 
     let separator = if url.contains('?') { '&' } else { '?' };
-    let schema_url = format!("{url}{separator}options[search_path]={schema}");
+    let schema_url = format!("{url}{separator}options=-csearch_path%3D{schema}");
     let app = wallet_app(&schema_url);
     app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
