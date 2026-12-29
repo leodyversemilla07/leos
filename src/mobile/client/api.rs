@@ -121,6 +121,36 @@ impl ApiClient {
         Ok(session)
     }
 
+    /// Starts a PIN reset for an existing wallet.
+    pub async fn pin_reset_start(&self, phone: &str) -> Result<ChallengeResponse> {
+        self.send(
+            Method::POST,
+            "/v1/auth/pin/reset/start",
+            Some(serde_json::json!({ "phone": phone })),
+            false,
+        )
+        .await
+    }
+
+    /// Verifies the reset code, changes the PIN and signs in.
+    pub async fn pin_reset_verify(&self, challenge_id: &str, code: &str, pin_secret: &str) -> Result<SessionResponse> {
+        let session: SessionResponse = self
+            .send(
+                Method::POST,
+                "/v1/auth/pin/reset/verify",
+                Some(serde_json::json!({
+                    "challenge_id": challenge_id,
+                    "code": code,
+                    "pin_secret": pin_secret,
+                })),
+                false,
+            )
+            .await?;
+
+        self.set_session(session.clone()).await;
+        Ok(session)
+    }
+
     /// Signs in with a mobile number and a PIN secret.
     pub async fn login(&self, phone: &str, pin_secret: &str) -> Result<SessionResponse> {
         let session: SessionResponse = self

@@ -26,6 +26,7 @@ import com.leos.wallet.WalletViewModel
 import com.leos.wallet.ui.components.LeosButton
 import com.leos.wallet.ui.components.MessageBanner
 import com.leos.wallet.ui.components.PhoneField
+import com.leos.wallet.ui.components.PIN_DIGITS
 import com.leos.wallet.ui.components.PinField
 import kotlinx.coroutines.launch
 
@@ -84,7 +85,7 @@ fun SignInScreen(
         LeosButton(
             text = "Sign in",
             busy = state.busy,
-            enabled = phone.isNotBlank() && pin.length >= 4,
+            enabled = phone.isNotBlank() && pin.length == PIN_DIGITS,
             onClick = {
                 scope.launch {
                     val (valid, reason) = viewModel.checkPin(pin)
@@ -98,6 +99,10 @@ fun SignInScreen(
         )
 
         Spacer(Modifier.height(12.dp))
+
+        TextButton(onClick = viewModel::showPinReset, enabled = !state.busy) {
+            Text("Reset PIN")
+        }
 
         TextButton(onClick = { viewModel.signOut() }) {
             Text("Use a different wallet")

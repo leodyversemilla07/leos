@@ -177,7 +177,7 @@ fun PhoneField(
     )
 }
 
-private const val PIN_DIGITS = 6
+const val PIN_DIGITS = 6
 
 /** One password field with a box for each PIN digit. */
 @Composable
@@ -197,7 +197,7 @@ fun PinField(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LeosSpace.sm)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-            Text("4–6 digits", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text("$PIN_DIGITS digits", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         BasicTextField(
             value = TextFieldValue(value, selection = TextRange(value.length)),

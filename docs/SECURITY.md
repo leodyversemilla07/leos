@@ -13,8 +13,9 @@ somebody's money.
 
 ## The PIN never leaves the device
 
-A four to six digit PIN is not a credential you can send over a network.
-So it is not.
+A wallet PIN is exactly six ASCII digits. The shared wallet core checks
+this rule on the device before deriving a secret. The server receives only
+that secret, so it cannot tell how many digits the original PIN had.
 
 On the device, the PIN is stretched with Argon2id into a 32 byte secret:
 
@@ -51,17 +52,20 @@ history and the pending top ups needs only a session.
 Five wrong PINs lock the wallet for fifteen minutes. The lock is counted
 per account and survives a restart of the app.
 
-## The one time passcode
+## The one-time passcode
 
-Registration and PIN resets ask for a six digit code that is sent to the
-mobile number. The server stores a SHA-256 hash of it, and the code:
+Registration and PIN resets use a separate six-digit, one-time code.
+It is never the wallet PIN. The server stores a SHA-256 hash of the code,
+and the code:
 
 * expires after five minutes
 * can be tried five times, then the challenge is locked
 * is consumed on use, so it cannot be replayed
 
-In development the code is returned in the API response and printed to the
-log. `LEOS_DEV_MODE` controls this and must not be on in production.
+No SMS is sent in the simulation. In development the code is returned in
+the API response and printed to the log. `LEOS_DEV_MODE` controls this and
+must not be on in production. A successful PIN reset revokes old sessions
+and issues a new one without changing the wallet or its balance.
 
 The real system would send the code through an SMS gateway. That is the
 one part of the flow that is still a stub, and it is the weakest link in

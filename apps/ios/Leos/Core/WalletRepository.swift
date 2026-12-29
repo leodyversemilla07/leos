@@ -11,7 +11,8 @@ final class WalletRepository {
     private enum Keys {
         static let session = "session"
         static let phone = "phone"
-        static let pinSecret = "pin_secret"
+        static let pinSecret = "six_digit_pin_secret"
+        static let legacyPinSecret = "pin_secret"
         static let deviceSecret = "device_secret"
         static let salt = "client_salt"
     }
@@ -41,8 +42,8 @@ final class WalletRepository {
     // MARK: - Signing in
 
     /// Starts a registration.
-    func registerStart(phone: String) -> APIResult<Challenge> {
-        switch api.call("register_start", ["phone": phone]) {
+    func startChallenge(phone: String, resetPin: Bool) -> APIResult<Challenge> {
+        switch api.call(resetPin ? "pin_reset_start" : "register_start", ["phone": phone]) {
         case .success(let data):
             let challenge = Challenge(
                 challengeId: data["challenge_id"] as? String ?? "",
@@ -56,20 +57,23 @@ final class WalletRepository {
     }
 
     /// Finishes a registration with the passcode and the new PIN.
-    func registerVerify(challengeId: String, code: String, pin: String, phone: String) -> APIResult<Void> {
+    func completeChallenge(challengeId: String, code: String, pin: String, resetPin: Bool) -> APIResult<Void> {
         switch pinSecret(pin) {
         case .failure(let code, let message, let retryable):
             return .failure(code: code, message: message, retryable: retryable)
         case .success(let secret):
             let result = api.call(
-                "register_verify",
+                resetPin ? "pin_reset_verify" : "register_verify",
                 [
                     "challenge_id": challengeId,
                     "code": code,
                     "pin_secret": secret,
                 ]
             )
-            return persist(result, phone: phone)
+            if case .success = result {
+                savePinSecret(secret)
+            }
+            return persist(result)
         }
     }
 
@@ -81,16 +85,16 @@ final class WalletRepository {
         case .success(let secret):
             let result = api.call("login", ["phone": phone, "pin_secret": secret])
             if case .success = result {
-                store.put(Keys.pinSecret, secret)
+                savePinSecret(secret)
             }
-            return persist(result, phone: phone)
+            return persist(result)
         }
     }
 
     /// Signs in with a secret that is already on the device.
     func loginWithSecret(phone: String, secret: String) -> APIResult<Void> {
         let result = api.call("login", ["phone": phone, "pin_secret": secret])
-        return persist(result, phone: nil)
+        return persist(result)
     }
 
     /// Restores a stored session into the Rust core.
@@ -271,6 +275,13 @@ final class WalletRepository {
     func forget() {
         store.remove(Keys.session)
         store.remove(Keys.phone)
+        store.remove(Keys.pinSecret)
+        store.remove(Keys.legacyPinSecret)
+    }
+
+    private func savePinSecret(_ secret: String) {
+        store.remove(Keys.legacyPinSecret)
+        store.put(Keys.pinSecret, secret)
     }
 
     // MARK: - Helpers
@@ -298,14 +309,14 @@ final class WalletRepository {
     }
 
     /// Saves the session so the app can come back signed in.
-    private func persist(_ result: APIResult<[String: Any]>, phone: String?) -> APIResult<Void> {
+    private func persist(_ result: APIResult<[String: Any]>) -> APIResult<Void> {
         switch result {
         case .success(let data):
             if let encoded = try? JSONSerialization.data(withJSONObject: data),
                let text = String(data: encoded, encoding: .utf8) {
                 store.put(Keys.session, text)
             }
-            if let phone {
+            if let user = data["user"] as? [String: Any], let phone = user["phone"] as? String {
                 store.put(Keys.phone, phone)
             }
             return .success(())

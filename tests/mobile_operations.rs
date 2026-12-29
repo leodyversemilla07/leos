@@ -31,12 +31,12 @@ async fn derives_the_same_secret_for_the_same_inputs() {
 
     let first = data(
         &wallet
-            .dispatch(r#"{"op":"derive_secret","pin":"4821","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
+            .dispatch(r#"{"op":"derive_secret","pin":"482103","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
             .await,
     );
     let second = data(
         &wallet
-            .dispatch(r#"{"op":"derive_secret","pin":"4821","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
+            .dispatch(r#"{"op":"derive_secret","pin":"482103","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
             .await,
     );
 
@@ -50,12 +50,12 @@ async fn a_different_pin_gives_a_different_secret() {
 
     let first = data(
         &wallet
-            .dispatch(r#"{"op":"derive_secret","pin":"4821","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
+            .dispatch(r#"{"op":"derive_secret","pin":"482103","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
             .await,
     );
     let second = data(
         &wallet
-            .dispatch(r#"{"op":"derive_secret","pin":"1357","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
+            .dispatch(r#"{"op":"derive_secret","pin":"135709","device_secret":"device-secret-0123456789ab","salt":"saltsaltsalt"}"#)
             .await,
     );
 
@@ -66,17 +66,45 @@ async fn a_different_pin_gives_a_different_secret() {
 async fn checks_the_pin_policy() {
     let wallet = wallet();
 
-    let good = data(&wallet.dispatch(r#"{"op":"validate_pin","pin":"4821"}"#).await);
-    assert_eq!(good["valid"], true);
+    for pin in ["482103", "048213"] {
+        let request = serde_json::json!({"op": "validate_pin", "pin": pin});
+        assert_eq!(
+            data(&wallet.dispatch(&request.to_string()).await)["valid"],
+            true,
+            "{pin}"
+        );
+    }
 
-    let short = data(&wallet.dispatch(r#"{"op":"validate_pin","pin":"12"}"#).await);
-    assert_eq!(short["valid"], false);
+    for pin in [
+        "4821",
+        "48210",
+        "4821039",
+        "48210x",
+        "４８２１０３",
+        "111111",
+        "123456",
+        "654321",
+        "112233",
+    ] {
+        let request = serde_json::json!({"op": "validate_pin", "pin": pin});
+        assert_eq!(
+            data(&wallet.dispatch(&request.to_string()).await)["valid"],
+            false,
+            "{pin}"
+        );
 
-    let repeated = data(&wallet.dispatch(r#"{"op":"validate_pin","pin":"1111"}"#).await);
-    assert_eq!(repeated["valid"], false);
-
-    let sequential = data(&wallet.dispatch(r#"{"op":"validate_pin","pin":"1234"}"#).await);
-    assert_eq!(sequential["valid"], false);
+        let request = serde_json::json!({
+            "op": "derive_secret",
+            "pin": pin,
+            "device_secret": "device-secret-0123456789ab",
+            "salt": "saltsaltsalt",
+        });
+        assert_eq!(
+            error_code(&wallet.dispatch(&request.to_string()).await),
+            "invalid_request",
+            "{pin}"
+        );
+    }
 }
 
 #[tokio::test]

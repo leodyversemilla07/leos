@@ -56,7 +56,7 @@ cargo run -- db:seed wallet
 cargo run -- wallet:demo
 ```
 
-The demo uses Ana Reyes and Bello Santos, with the local-only demo PIN `4821`. Do not use demo credentials outside a local simulation.
+The demo uses Ana Reyes and Bello Santos, with the local-only six-digit demo PIN `482103`. Do not use demo credentials outside a local simulation. If you seeded the old demo accounts, use a fresh local database for the CLI demo; reseeding does not overwrite existing PINs.
 
 Useful commands (run as `cargo run -- <command>`):
 

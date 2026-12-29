@@ -24,6 +24,7 @@ import com.leos.wallet.ui.components.LeosButton
 import com.leos.wallet.ui.components.LeosField
 import com.leos.wallet.ui.components.MessageBanner
 import com.leos.wallet.ui.components.PhoneField
+import com.leos.wallet.ui.components.PIN_DIGITS
 import com.leos.wallet.ui.components.PinField
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -102,13 +103,13 @@ fun TransferScreen(
         LeosButton(
             text = "Send",
             busy = state.busy,
-            enabled = phone.isNotBlank() && amount.isNotBlank() && pin.length >= 4,
+            enabled = phone.isNotBlank() && amount.isNotBlank() && pin.length == PIN_DIGITS,
             onClick = {
                 val value = amount.toBigDecimalOrNull()
                 when {
                     value == null || value <= BigDecimal.ZERO ->
                         amountError = "Enter an amount greater than zero."
-                    pin.length < 4 -> pinError = "Enter your PIN."
+                    pin.length != PIN_DIGITS -> pinError = "Enter your six-digit PIN."
                     else -> scope.launch {
                         val (valid, reason) = viewModel.checkPin(pin)
                         if (!valid) {

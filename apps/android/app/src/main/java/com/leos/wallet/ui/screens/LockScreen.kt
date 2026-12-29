@@ -39,6 +39,7 @@ import com.leos.wallet.WalletUiState
 import com.leos.wallet.WalletViewModel
 import com.leos.wallet.ui.components.LeosButton
 import com.leos.wallet.ui.components.MessageBanner
+import com.leos.wallet.ui.components.PIN_DIGITS
 import com.leos.wallet.ui.components.PinField
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
@@ -112,7 +113,7 @@ fun LockScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Enter your PIN to open your wallet",
+            "Enter your six-digit PIN to open your wallet",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -137,7 +138,7 @@ fun LockScreen(
         LeosButton(
             text = "Unlock",
             busy = state.busy,
-            enabled = pin.length >= 4,
+            enabled = pin.length == PIN_DIGITS,
             onClick = {
                 scope.launch {
                     val (valid, reason) = viewModel.checkPin(pin)
@@ -150,9 +151,13 @@ fun LockScreen(
             },
         )
 
-        if (biometricAvailable) {
+        TextButton(onClick = viewModel::showPinReset, enabled = !state.busy) {
+            Text("Reset PIN")
+        }
+
+        if (biometricAvailable && viewModel.storedPinSecret() != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { unlockWithBiometrics() }) {
+            TextButton(onClick = { unlockWithBiometrics() }, enabled = !state.busy) {
                 Icon(
                     Icons.Default.Fingerprint,
                     contentDescription = null,

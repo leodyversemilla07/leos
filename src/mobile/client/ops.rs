@@ -126,6 +126,18 @@ impl Wallet {
                 let session = self.client.register_verify(&challenge_id, &code, &pin_secret).await?;
                 Ok(to_value(&session))
             }
+            "pin_reset_start" => {
+                let phone = field(request, "phone")?;
+                let challenge = self.client.pin_reset_start(&phone).await?;
+                Ok(to_value(&challenge))
+            }
+            "pin_reset_verify" => {
+                let challenge_id = field(request, "challenge_id")?;
+                let code = field(request, "code")?;
+                let pin_secret = field(request, "pin_secret")?;
+                let session = self.client.pin_reset_verify(&challenge_id, &code, &pin_secret).await?;
+                Ok(to_value(&session))
+            }
             "login" => {
                 let phone = field(request, "phone")?;
                 let pin_secret = field(request, "pin_secret")?;

@@ -258,7 +258,7 @@ async fn a_customer_can_register_and_see_a_zero_balance() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
 
     assert!(session["access_token"].is_string(), "{session}");
     assert_eq!(session["user"]["phone"], phone);
@@ -274,7 +274,7 @@ async fn a_customer_can_top_up_and_see_the_balance() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     let topup = server
@@ -312,8 +312,8 @@ async fn a_transfer_moves_money_and_cannot_be_replayed() {
     let sender_phone = unique_phone();
     let receiver_phone = unique_phone();
 
-    let sender = server.register(&sender_phone, "4821").await;
-    let receiver = server.register(&receiver_phone, "4821").await;
+    let sender = server.register(&sender_phone, "482103").await;
+    let receiver = server.register(&receiver_phone, "482103").await;
     let sender_token = sender["access_token"].as_str().unwrap().to_string();
     let receiver_token = receiver["access_token"].as_str().unwrap().to_string();
 
@@ -339,7 +339,7 @@ async fn a_transfer_moves_money_and_cannot_be_replayed() {
         "amount": "500.00",
         "note": "kambal",
         "idempotency_key": "test-key-1",
-        "pin_secret": pin_secret("4821"),
+        "pin_secret": pin_secret("482103"),
     });
 
     let first = server.post_auth("/v1/transfers", request.clone(), &sender_token).await;
@@ -370,8 +370,8 @@ async fn a_transfer_is_refused_when_there_is_not_enough_money() {
     let sender_phone = unique_phone();
     let receiver_phone = unique_phone();
 
-    let sender = server.register(&sender_phone, "4821").await;
-    server.register(&receiver_phone, "4821").await;
+    let sender = server.register(&sender_phone, "482103").await;
+    server.register(&receiver_phone, "482103").await;
     let sender_token = sender["access_token"].as_str().unwrap().to_string();
 
     let response = server
@@ -381,7 +381,7 @@ async fn a_transfer_is_refused_when_there_is_not_enough_money() {
                 "to_phone": receiver_phone,
                 "amount": "10.00",
                 "idempotency_key": "test-key-empty",
-                "pin_secret": pin_secret("4821"),
+                "pin_secret": pin_secret("482103"),
             }),
             &sender_token,
         )
@@ -398,7 +398,7 @@ async fn a_wrong_pin_is_refused() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     let response = server
@@ -408,7 +408,7 @@ async fn a_wrong_pin_is_refused() {
                 "to_phone": unique_phone(),
                 "amount": "10.00",
                 "idempotency_key": "test-key-bad-pin",
-                "pin_secret": pin_secret("1357"),
+                "pin_secret": pin_secret("135709"),
             }),
             &token,
         )
@@ -424,7 +424,7 @@ async fn a_cash_in_voucher_credits_the_wallet_once() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     let voucher = server
@@ -468,7 +468,7 @@ async fn a_cash_out_reserves_the_money_and_charges_the_fee() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     // Fund the wallet.
@@ -493,7 +493,7 @@ async fn a_cash_out_reserves_the_money_and_charges_the_fee() {
             json!({
                 "amount": "500.00",
                 "idempotency_key": "test-key-cash-out",
-                "pin_secret": pin_secret("4821"),
+                "pin_secret": pin_secret("482103"),
             }),
             &token,
         )
@@ -532,7 +532,7 @@ async fn a_merchant_qr_payment_is_matched_to_the_merchant() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     // Fund the wallet so the payment can go through.
@@ -575,7 +575,7 @@ async fn a_merchant_qr_payment_is_matched_to_the_merchant() {
                 "qr_payload": qr,
                 "amount": "250.00",
                 "idempotency_key": "test-key-qr",
-                "pin_secret": pin_secret("4821"),
+                "pin_secret": pin_secret("482103"),
             }),
             &token,
         )
@@ -593,7 +593,7 @@ async fn a_merchant_qr_payment_is_matched_to_the_merchant() {
                 "qr_payload": qr,
                 "amount": "400.00",
                 "idempotency_key": "test-key-qr-2",
-                "pin_secret": pin_secret("4821"),
+                "pin_secret": pin_secret("482103"),
             }),
             &token,
         )
@@ -608,7 +608,7 @@ async fn a_tampered_qr_code_is_refused() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     let merchants = server
@@ -638,7 +638,7 @@ async fn a_tampered_qr_code_is_refused() {
                 "qr_payload": tampered,
                 "amount": "250.00",
                 "idempotency_key": "test-key-tampered",
-                "pin_secret": pin_secret("4821"),
+                "pin_secret": pin_secret("482103"),
             }),
             &token,
         )
@@ -654,7 +654,7 @@ async fn the_session_cannot_be_used_after_signing_out() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let token = session["access_token"].as_str().unwrap().to_string();
 
     assert_eq!(server.balance(&token).await, 0);
@@ -672,7 +672,7 @@ async fn a_refresh_token_gives_a_new_session() {
     };
 
     let phone = unique_phone();
-    let session = server.register(&phone, "4821").await;
+    let session = server.register(&phone, "482103").await;
     let refresh = session["refresh_token"].as_str().unwrap().to_string();
 
     let refreshed = server
@@ -691,17 +691,52 @@ async fn a_customer_can_sign_in_again_after_registering() {
     };
 
     let phone = unique_phone();
-    server.register(&phone, "4821").await;
+    server.register(&phone, "482103").await;
 
     // The right PIN gives a session.
-    let session = server.login(&phone, "4821").await;
+    let session = server.login(&phone, "482103").await;
     assert!(session["access_token"].is_string(), "{session}");
     let token = session["access_token"].as_str().unwrap();
     assert_eq!(server.balance(token).await, 0);
 
     // The wrong PIN does not.
-    let refused = server.login(&phone, "1357").await;
+    let refused = server.login(&phone, "135709").await;
     assert_eq!(refused["error"]["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn resetting_the_pin_keeps_the_wallet_and_replaces_its_credentials() {
+    let Some(server) = start().await else {
+        return;
+    };
+
+    let phone = unique_phone();
+    let old_session = server.register(&phone, "482103").await;
+    let old_access = old_session["access_token"].as_str().unwrap();
+    let challenge = server.post("/v1/auth/pin/reset/start", json!({ "phone": phone })).await;
+    let code = challenge["dev_code"].as_str().unwrap();
+    let mut reset = json!({
+        "challenge_id": challenge["challenge_id"],
+        "code": if code == "012345" { "543210" } else { "012345" },
+        "pin_secret": pin_secret("135709"),
+    });
+    let refused = server.post("/v1/auth/pin/reset/verify", reset.clone()).await;
+    assert_eq!(refused["error"]["code"], "invalid_otp", "{refused}");
+
+    reset["code"] = json!(code);
+    let session = server.post("/v1/auth/pin/reset/verify", reset.clone()).await;
+    assert_eq!(session["user"], old_session["user"]);
+    let access = session["access_token"].as_str().unwrap();
+    assert_eq!(server.balance(access).await, 0);
+    let replay = server.post("/v1/auth/pin/reset/verify", reset).await;
+    assert_eq!(replay["error"]["code"], "invalid_otp");
+    let stale = server.get_auth("/v1/me", old_access).await;
+    assert_eq!(stale["error"]["code"], "unauthorized");
+
+    let old_login = server.login(&phone, "482103").await;
+    assert_eq!(old_login["error"]["code"], "unauthorized");
+    let login = server.login(&phone, "135709").await;
+    assert!(login["access_token"].is_string(), "{login}");
 }
 
 #[tokio::test]
@@ -715,7 +750,7 @@ async fn a_phone_number_is_normalised_the_same_way_everywhere() {
     let national = format!("0917{}", &digits[..7]);
     let expected = format!("+63917{}", &digits[..7]);
 
-    let session = server.register(&national, "4821").await;
+    let session = server.register(&national, "482103").await;
     assert_eq!(session["user"]["phone"], expected);
 
     // A landline is not a wallet.

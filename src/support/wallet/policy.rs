@@ -5,16 +5,14 @@
 
 use super::money::Money;
 
-/// Minimum length of a wallet PIN.
-pub const PIN_MIN_LEN: usize = 4;
-/// Maximum length of a wallet PIN.
-pub const PIN_MAX_LEN: usize = 6;
+/// Number of digits in a wallet PIN.
+pub const PIN_LEN: usize = 6;
 /// Number of digits in a one-time passcode.
 pub const OTP_LEN: usize = 6;
 
 /// Checks that a PIN is acceptable, returning a human readable reason if not.
 pub fn validate_pin(pin: &str) -> Result<(), PinViolation> {
-    if pin.len() < PIN_MIN_LEN || pin.len() > PIN_MAX_LEN {
+    if pin.len() != PIN_LEN {
         return Err(PinViolation::Length);
     }
     if !pin.chars().all(|c| c.is_ascii_digit()) {
@@ -27,15 +25,15 @@ pub fn validate_pin(pin: &str) -> Result<(), PinViolation> {
         return Err(PinViolation::RepeatedDigit);
     }
 
-    // Reject simple runs: 1234, 4321, 1112 style sequences.
+    // Reject simple runs such as 123456 or 654321.
     let ascending = digits.windows(2).all(|w| w[1] == w[0] + 1);
     let descending = digits.windows(2).all(|w| w[1] == w[0].saturating_sub(1));
     if ascending || descending {
         return Err(PinViolation::Sequential);
     }
 
-    // Reject a repeated pair such as 1212.
-    if digits.len() >= 4 && digits.chunks(2).all(|c| c[0] == c[1]) {
+    // Reject PINs made entirely of doubled digits, such as 112233.
+    if digits.chunks_exact(2).all(|c| c[0] == c[1]) {
         return Err(PinViolation::RepeatedDigit);
     }
 
@@ -46,7 +44,7 @@ pub fn validate_pin(pin: &str) -> Result<(), PinViolation> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PinViolation {
     /// The PIN was the wrong length.
-    #[error("PIN must be {PIN_MIN_LEN} to {PIN_MAX_LEN} digits")]
+    #[error("PIN must be exactly {PIN_LEN} digits")]
     Length,
     /// The PIN contained something other than digits.
     #[error("PIN must contain only digits")]

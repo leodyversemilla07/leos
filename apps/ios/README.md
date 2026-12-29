@@ -80,12 +80,21 @@ ATS blocks plain HTTP, so for development add an exception in
 </dict>
 ```
 
-The app also needs the camera permission for the QR scanner:
+The app also needs usage descriptions for the QR scanner and Face ID:
 
 ```xml
 <key>NSCameraUsageDescription</key>
 <string>Leos uses the camera to scan merchant QR codes.</string>
+<key>NSFaceIDUsageDescription</key>
+<string>Leos uses Face ID to unlock your wallet.</string>
 ```
+
+## Wallet PINs
+
+Wallet PINs are exactly six digits. If you created a wallet with a shorter
+PIN, tap **Reset PIN** on the unlock or sign-in screen. In the simulation,
+the separate one-time code appears in the app when `LEOS_DEV_MODE` is on.
+No SMS is sent.
 
 ## The shape of the app
 

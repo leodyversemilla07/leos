@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import SwiftUI
 
 /// Where the app is in its journey.
@@ -11,6 +12,7 @@ enum WalletPhase {
     case signIn
     /// There is a wallet and a session, but the wallet is locked.
     case locked
+    case resetPin
     /// The wallet is open.
     case ready
 }
@@ -69,10 +71,10 @@ final class WalletViewModel: ObservableObject {
     // MARK: - Signing in
 
     /// Starts a registration.
-    func startRegistration(phone: String, completion: @escaping (Challenge?) -> Void) {
+    func startChallenge(phone: String, resetPin: Bool, completion: @escaping (Challenge?) -> Void) {
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.repository.registerStart(phone: phone)
+            let result = self.repository.startChallenge(phone: phone, resetPin: resetPin)
             DispatchQueue.main.async {
                 self.busy = false
                 switch result {
@@ -87,14 +89,14 @@ final class WalletViewModel: ObservableObject {
     }
 
     /// Finishes a registration.
-    func register(phone: String, challengeId: String, code: String, pin: String) {
+    func completeChallenge(challengeId: String, code: String, pin: String, resetPin: Bool) {
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.repository.registerVerify(
+            let result = self.repository.completeChallenge(
                 challengeId: challengeId,
                 code: code,
                 pin: pin,
-                phone: phone
+                resetPin: resetPin
             )
             DispatchQueue.main.async {
                 self.busy = false
@@ -107,6 +109,24 @@ final class WalletViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private var beforePinReset: WalletPhase = .signIn
+
+    func showPinReset() {
+        beforePinReset = phase
+        error = nil
+        phase = .resetPin
+    }
+
+    func cancelPinReset() {
+        error = nil
+        phase = beforePinReset
+    }
+
+    func showSignIn() {
+        error = nil
+        phase = .signIn
     }
 
     /// Signs in.
@@ -133,24 +153,32 @@ final class WalletViewModel: ObservableObject {
         signIn(phone: phone, pin: pin)
     }
 
-    /// Unlocks the wallet with the secret already on the device.
-    func unlockWithSecret() {
-        guard let phone = repository.registeredPhone(),
-              let secret = repository.storedPinSecret() else {
-            error = "This device cannot unlock the wallet without your PIN yet."
-            return
-        }
+    var canUnlockWithSecret: Bool { repository.storedPinSecret() != nil }
+
+    /// Unlocks with a cached secret only after biometric authentication.
+    func unlockWithBiometrics() {
+        guard !busy, let phone = repository.registeredPhone(), canUnlockWithSecret else { return }
         busy = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.repository.loginWithSecret(phone: phone, secret: secret)
+        let context = LAContext()
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Unlock your Leos wallet") { authenticated, _ in
             DispatchQueue.main.async {
-                self.busy = false
-                switch result {
-                case .success:
-                    self.phase = .ready
-                    self.refresh()
-                case .failure(_, let message, _):
-                    self.error = message
+                guard authenticated, let secret = self.repository.storedPinSecret() else {
+                    self.busy = false
+                    self.error = "Biometrics could not unlock your wallet. Use your PIN instead."
+                    return
+                }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = self.repository.loginWithSecret(phone: phone, secret: secret)
+                    DispatchQueue.main.async {
+                        self.busy = false
+                        switch result {
+                        case .success:
+                            self.phase = .ready
+                            self.refresh()
+                        case .failure(_, let message, _):
+                            self.error = message
+                        }
+                    }
                 }
             }
         }

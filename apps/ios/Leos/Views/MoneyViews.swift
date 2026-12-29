@@ -23,8 +23,7 @@ struct TransferView: View {
                 }
 
                 Section {
-                    SecureField("PIN", text: $pin)
-                        .keyboardType(.numberPad)
+                    PinField(pin: $pin)
                 }
 
                 if let error = viewModel.error {
@@ -34,7 +33,7 @@ struct TransferView: View {
                 }
 
                 Section {
-                    PrimaryButton(title: "Send", busy: viewModel.busy, enabled: !phone.isEmpty && !amount.isEmpty && pin.count >= 4) {
+                    PrimaryButton(title: "Send", busy: viewModel.busy, enabled: !phone.isEmpty && !amount.isEmpty && pin.count == PinField.digitCount) {
                         viewModel.transfer(to: phone, amount: amount, note: note.isEmpty ? nil : note, pin: pin) {
                             dismiss()
                         }
@@ -103,11 +102,10 @@ struct CashView: View {
                     Section {
                         TextField("Amount", text: $amount)
                             .keyboardType(.decimalPad)
-                        SecureField("PIN", text: $pin)
-                            .keyboardType(.numberPad)
+                        PinField(pin: $pin)
                     }
                     Section {
-                        PrimaryButton(title: "Request cash", busy: viewModel.busy, enabled: !amount.isEmpty && pin.count >= 4) {
+                        PrimaryButton(title: "Request cash", busy: viewModel.busy, enabled: !amount.isEmpty && pin.count == PinField.digitCount) {
                             viewModel.cashOut(amount: amount, pin: pin) { result in
                                 payout = result
                             }

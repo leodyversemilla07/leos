@@ -5,6 +5,8 @@ struct OnboardingView: View {
 
     @EnvironmentObject private var viewModel: WalletViewModel
 
+    var resetPin = false
+
     @State private var step = 0
     @State private var phone = ""
     @State private var code = ""
@@ -16,7 +18,12 @@ struct OnboardingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Leos")
+                if resetPin {
+                    Button("Back") { viewModel.cancelPinReset() }
+                        .disabled(viewModel.busy)
+                }
+
+                Text(resetPin ? "Reset PIN" : "Leos")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Brand.green)
 
@@ -38,18 +45,22 @@ struct OnboardingView: View {
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
 
-                    Text("We will text you a one time code to confirm the number is yours.")
+                    Text("In this simulation, check the next screen for your one-time code. No SMS is sent.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
                     PrimaryButton(title: "Send code", busy: viewModel.busy, enabled: !phone.isEmpty) {
-                        viewModel.startRegistration(phone: phone) { challenge in
+                        viewModel.startChallenge(phone: phone, resetPin: resetPin) { challenge in
                             if let challenge {
                                 challengeId = challenge.challengeId
                                 devCode = challenge.devCode
                                 step = 1
                             }
                         }
+                    }
+                    if !resetPin {
+                        Button("Already have a wallet? Sign in") { viewModel.showSignIn() }
+                            .disabled(viewModel.busy)
                     }
 
                 case 1:
@@ -70,34 +81,31 @@ struct OnboardingView: View {
                     }
 
                 default:
-                    SecureField("PIN", text: $pin)
-                        .keyboardType(.numberPad)
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+                    PinField(pin: $pin)
 
-                    SecureField("Confirm PIN", text: $pinAgain)
-                        .keyboardType(.numberPad)
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+                    PinField(label: "Confirm PIN", pin: $pinAgain)
 
-                    PrimaryButton(title: "Create wallet", busy: viewModel.busy, enabled: pin.count >= 4 && !pinAgain.isEmpty) {
+                    PrimaryButton(title: resetPin ? "Reset PIN" : "Create wallet", busy: viewModel.busy, enabled: pin.count == PinField.digitCount && pinAgain.count == PinField.digitCount) {
                         guard pin == pinAgain else {
                             viewModel.error = "The two PINs do not match."
                             return
                         }
-                        viewModel.register(phone: phone, challengeId: challengeId, code: code, pin: pin)
+                        viewModel.completeChallenge(challengeId: challengeId, code: code, pin: pin, resetPin: resetPin)
                     }
                 }
             }
             .padding(24)
         }
+        .onAppear {
+            if resetPin && phone.isEmpty { phone = viewModel.registeredPhone() ?? "" }
+        }
     }
 
     private var subtitle: String {
         switch step {
-        case 0: return "A wallet for everyday payments in the Philippines."
-        case 1: return "We sent a six digit code to \(phone)."
-        default: return "Choose a PIN to protect your wallet."
+        case 0: return resetPin ? "Confirm your wallet number." : "A wallet for everyday payments in the Philippines."
+        case 1: return "Enter the six-digit one-time code for \(phone)."
+        default: return "Choose a six-digit PIN to protect your wallet."
         }
     }
 }
@@ -129,14 +137,15 @@ struct SignInView: View {
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
 
-            SecureField("PIN", text: $pin)
-                .keyboardType(.numberPad)
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+            PinField(pin: $pin)
 
-            PrimaryButton(title: "Sign in", busy: viewModel.busy, enabled: !phone.isEmpty && pin.count >= 4) {
+            PrimaryButton(title: "Sign in", busy: viewModel.busy, enabled: !phone.isEmpty && pin.count == PinField.digitCount) {
                 viewModel.signIn(phone: phone, pin: pin)
             }
+
+            Button("Reset PIN") { viewModel.showPinReset() }
+                .disabled(viewModel.busy)
+                .font(.footnote)
 
             Button("Use a different wallet") {
                 viewModel.signOut()
@@ -168,29 +177,85 @@ struct LockView: View {
             Text("Leos")
                 .font(.largeTitle.bold())
                 .foregroundStyle(Brand.green)
-            Text("Enter your PIN to open your wallet")
+            Text("Enter your six-digit PIN to open your wallet")
                 .foregroundStyle(.secondary)
 
             if let error = viewModel.error {
                 MessageBanner(message: error, isError: true)
             }
 
-            SecureField("PIN", text: $pin)
-                .keyboardType(.numberPad)
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+            PinField(pin: $pin)
 
-            PrimaryButton(title: "Unlock", busy: viewModel.busy, enabled: pin.count >= 4) {
+            PrimaryButton(title: "Unlock", busy: viewModel.busy, enabled: pin.count == PinField.digitCount) {
                 viewModel.unlock(pin: pin)
             }
 
-            Button("Use Face ID") {
-                viewModel.unlockWithSecret()
+            Button("Reset PIN") { viewModel.showPinReset() }
+                .disabled(viewModel.busy)
+                .font(.footnote)
+
+            if viewModel.canUnlockWithSecret {
+                Button("Use biometrics") { viewModel.unlockWithBiometrics() }
+                    .disabled(viewModel.busy)
+                    .font(.footnote)
             }
-            .font(.footnote)
 
             Spacer()
         }
         .padding(24)
+    }
+}
+
+/// A single secure input with one masked box per digit.
+struct PinField: View {
+    static let digitCount = 6
+
+    var label = "PIN"
+    @Binding var pin: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text("\(Self.digitCount) digits").foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .accessibilityHidden(true)
+
+            ZStack {
+                SecureField(label, text: Binding(
+                    get: { pin },
+                    set: { pin = String($0.filter { $0.isASCII && $0.isNumber }.prefix(Self.digitCount)) }
+                ))
+                .labelsHidden()
+                .keyboardType(.numberPad)
+                .foregroundStyle(.clear)
+                .tint(.clear)
+                .focused($focused)
+                .frame(height: 48)
+                .accessibilityLabel(label)
+                .accessibilityHint("Enter six digits")
+
+                HStack(spacing: 8) {
+                    ForEach(0..<Self.digitCount, id: \.self) { index in
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color(.secondarySystemGroupedBackground))
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(focused && index == pin.count ? Brand.green : Color.secondary)
+                            if index < pin.count {
+                                Circle().fill(Color.primary).frame(width: 8, height: 8)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
     }
 }

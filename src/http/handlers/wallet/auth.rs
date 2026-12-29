@@ -210,7 +210,11 @@ pub async fn verify_pin_reset(
     let row = row.ok_or_else(|| LeosError::NotFound("no wallet for that number".to_string()))?;
     let user_id: String = row.try_get("id")?;
     let (verifier, salt) = hash_secret(&request.pin_secret)?;
-    db::query!(state.db, "UPDATE wallet_users SET pin_verifier = {verifier}, pin_salt = {salt}, failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}").update().await?;
+    state.db.transaction(async |tx| {
+        db::query!(tx, "UPDATE wallet_users SET pin_verifier = {verifier}, pin_salt = {salt}, failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE id = {user_id}").update().await?;
+        db::query!(tx, "UPDATE wallet_sessions SET revoked_at = now() WHERE user_id = {user_id} AND revoked_at IS NULL").update().await?;
+        Ok(())
+    }).await?;
     issue_session(&state, &user_id, None).await.map(Json)
 }
 
@@ -346,12 +350,16 @@ async fn consume_challenge(
         .await?;
         return Err(LeosError::InvalidOtp.into());
     }
-    db::query!(
+    let consumed = db::query!(
         state.db,
-        "UPDATE auth_challenges SET consumed_at = now() WHERE id = {challenge_id}"
+        "UPDATE auth_challenges SET consumed_at = now() WHERE id = {challenge_id}
+         AND consumed_at IS NULL AND expires_at > now() AND attempts < 5"
     )
     .update()
     .await?;
+    if consumed == 0 {
+        return Err(LeosError::InvalidOtp.into());
+    }
     let phone_raw: String = row.try_get("phone")?;
     PhoneNumber::parse(&phone_raw)
         .map_err(|e| LeosError::Internal(format!("stored phone number is invalid: {e}")).into())

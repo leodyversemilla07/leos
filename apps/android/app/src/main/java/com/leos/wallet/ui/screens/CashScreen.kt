@@ -32,6 +32,7 @@ import com.leos.wallet.ui.components.AmountField
 import com.leos.wallet.ui.components.LeosButton
 import com.leos.wallet.ui.components.LeosField
 import com.leos.wallet.ui.components.MessageBanner
+import com.leos.wallet.ui.components.PIN_DIGITS
 import com.leos.wallet.ui.components.PinField
 import com.leos.wallet.ui.components.SectionCard
 import com.leos.wallet.ui.components.formatPeso
@@ -50,8 +51,8 @@ import java.math.BigDecimal
 fun CashScreen(
     state: WalletUiState,
     viewModel: WalletViewModel,
-) {
     startOnCashOut: Boolean = false,
+) {
     var tab by rememberSaveable { mutableIntStateOf(if (startOnCashOut) 1 else 0) }
 
     Column(
@@ -215,13 +216,13 @@ private fun CashOutTab(
         LeosButton(
             text = "Request cash",
             busy = state.busy,
-            enabled = amount.isNotBlank() && pin.length >= 4,
+            enabled = amount.isNotBlank() && pin.length == PIN_DIGITS,
             onClick = {
                 val value = amount.toBigDecimalOrNull()
                 when {
                     value == null || value <= BigDecimal.ZERO ->
                         amountError = "Enter an amount greater than zero."
-                    pin.length < 4 -> pinError = "Enter your PIN."
+                    pin.length != PIN_DIGITS -> pinError = "Enter your six-digit PIN."
                     else -> scope.launch {
                         val (valid, reason) = viewModel.checkPin(pin)
                         if (!valid) {

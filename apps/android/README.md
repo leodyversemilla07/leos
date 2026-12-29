@@ -65,11 +65,13 @@ The seeded demo wallets are (all in Leos Credits):
 
 | Number | Name | PIN |
 |---|---|---|
-| +63 917 000 0001 | Ana Reyes | 4821 |
-| +63 917 000 0002 | Bello Santos | 4821 |
+| +63 917 000 0001 | Ana Reyes | 482103 |
+| +63 917 000 0002 | Bello Santos | 482103 |
 
-The passcode is shown by the app in development builds, because the server
-returns it when `LEOS_DEV_MODE` is on.
+Wallet PINs are exactly six digits. If you created a wallet with a shorter
+PIN, tap **Reset PIN** on the unlock or sign-in screen and choose a new PIN.
+The one-time reset code appears in the app when `LEOS_DEV_MODE` is on; the
+simulation does not send SMS.
 
 ## The shape of the app
 

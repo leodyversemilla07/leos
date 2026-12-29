@@ -23,6 +23,8 @@ enum class WalletPhase {
     /** There is a wallet and a session, but the wallet is locked. */
     LOCKED,
 
+    RESET_PIN,
+
     /** The wallet is open. */
     READY,
 }
@@ -73,35 +75,45 @@ class WalletViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Registers a new wallet. */
-    fun register(phone: String, code: String, pin: String, onDone: () -> Unit) {
+    fun completeChallenge(challengeId: String, code: String, pin: String, resetPin: Boolean) {
         run(busy = true) {
-            val result = repository.registerVerify(challengeId = pendingChallengeId, code = code, pin = pin)
+            val result = repository.registerVerify(challengeId, code, pin, resetPin)
             when (result) {
                 is ApiResult.Ok -> {
                     state = state.copy(phase = WalletPhase.READY)
                     refresh()
-                    onDone()
                 }
                 is ApiResult.Err -> fail(result.message)
             }
         }
     }
 
-    /** The challenge identifier of the registration in progress. */
-    var pendingChallengeId: String = ""
-        private set
-
     /** Starts a registration and returns the challenge. */
-    fun startRegistration(phone: String, onCode: (Challenge) -> Unit) {
+    fun startChallenge(phone: String, resetPin: Boolean, onCode: (Challenge) -> Unit) {
         run(busy = true) {
-            when (val result = repository.registerStart(phone)) {
+            when (val result = repository.registerStart(phone, resetPin)) {
                 is ApiResult.Ok -> {
-                    pendingChallengeId = result.data.id
                     onCode(result.data)
                 }
                 is ApiResult.Err -> fail(result.message)
             }
         }
+    }
+
+    /** Opens sign-in for a customer who already has a wallet on this device. */
+    fun showSignIn() {
+        state = state.copy(phase = WalletPhase.SIGN_IN, error = null)
+    }
+
+    private var beforePinReset = WalletPhase.SIGN_IN
+
+    fun showPinReset() {
+        beforePinReset = state.phase
+        state = state.copy(phase = WalletPhase.RESET_PIN, error = null)
+    }
+
+    fun cancelPinReset() {
+        state = state.copy(phase = beforePinReset, error = null)
     }
 
     /** Signs in. */

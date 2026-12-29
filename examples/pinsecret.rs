@@ -5,14 +5,14 @@
 //! tools can sign in to a wallet without the app.
 //!
 //! ```text
-//! cargo run --no-default-features --example pinsecret -- 4821
-//! cargo run --no-default-features --example pinsecret -- 4821 <device secret> <salt>
+//! cargo run --no-default-features --example pinsecret -- 482103
+//! cargo run --no-default-features --example pinsecret -- 482103 <device secret> <salt>
 //! ```
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
 
-    let pin = arguments.next().unwrap_or_else(|| "4821".to_string());
+    let pin = arguments.next().unwrap_or_else(|| "482103".to_string());
     let device_secret = arguments
         .next()
         .unwrap_or_else(|| "leos-demo-device-secret-000001".to_string());

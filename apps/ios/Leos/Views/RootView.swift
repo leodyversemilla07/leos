@@ -15,6 +15,8 @@ struct RootView: View {
                     .onAppear { viewModel.bootstrap() }
             case .onboarding:
                 OnboardingView()
+            case .resetPin:
+                OnboardingView(resetPin: true)
             case .signIn:
                 SignInView()
             case .locked:

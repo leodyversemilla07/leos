@@ -92,6 +92,7 @@ fun LeosApp(viewModel: WalletViewModel) {
             }
 
             WalletPhase.ONBOARDING -> OnboardingScreen(viewModel, state)
+            WalletPhase.RESET_PIN -> OnboardingScreen(viewModel, state, resetPin = true)
             WalletPhase.SIGN_IN -> SignInScreen(viewModel, state)
             WalletPhase.LOCKED -> LockScreen(viewModel, state)
             WalletPhase.READY -> WalletNavigation(viewModel, state)
@@ -100,8 +101,8 @@ fun LeosApp(viewModel: WalletViewModel) {
 }
 
 /** The navigation of the open wallet. */
-@Composable
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun WalletNavigation(
     viewModel: WalletViewModel,
     state: WalletUiState,
@@ -119,7 +120,6 @@ private fun WalletNavigation(
     val showBottomBar = bottomItems.any { item ->
         currentDestination?.hierarchy?.any { it.route == item.route } == true
     }
-
     val actionTitle = when (currentDestination?.route) {
         Routes.TRANSFER -> "Send money"
         Routes.SCAN -> "Scan to pay"
@@ -127,8 +127,8 @@ private fun WalletNavigation(
         Routes.TOPUP -> "Top up"
         else -> null
     }
+
     Scaffold(
-        bottomBar = {
         topBar = {
             if (actionTitle != null) {
                 TopAppBar(
@@ -141,6 +141,7 @@ private fun WalletNavigation(
                 )
             }
         },
+        bottomBar = {
             if (showBottomBar) {
                 NavigationBar {
                     bottomItems.forEach { item ->

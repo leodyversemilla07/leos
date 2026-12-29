@@ -103,32 +103,37 @@ class WalletRepository(
     }
 
     /** Starts a registration and returns the challenge. */
-    suspend fun registerStart(phone: String): ApiResult<Challenge> = call("register_start", mapOf("phone" to phone)) {
+    suspend fun registerStart(phone: String, resetPin: Boolean): ApiResult<Challenge> = call(
+        if (resetPin) "pin_reset_start" else "register_start",
+        mapOf("phone" to phone),
+    ) {
         Challenge(
             id = it.getString("challenge_id"),
             expiresAt = it.getString("expires_at"),
-            devCode = it.optString("dev_code").takeIf { code -> code.isNotEmpty() },
+            devCode = if (it.isNull("dev_code")) null else it.getString("dev_code"),
         )
     }
 
     /** Finishes a registration with the passcode and the new PIN. */
-    suspend fun registerVerify(challengeId: String, code: String, pin: String): ApiResult<Unit> =
+    suspend fun registerVerify(challengeId: String, code: String, pin: String, resetPin: Boolean): ApiResult<Unit> =
         withContext(Dispatchers.IO) {
             val secret = pinSecret(pin)
             if (secret is ApiResult.Err) {
                 return@withContext secret
             }
 
+            val value = (secret as ApiResult.Ok).data.getString("secret")
             val result = api.call(
-                "register_verify",
+                if (resetPin) "pin_reset_verify" else "register_verify",
                 mapOf(
                     "challenge_id" to challengeId,
                     "code" to code,
-                    "pin_secret" to (secret as ApiResult.Ok).data.getString("secret"),
+                    "pin_secret" to value,
                 ),
             )
             if (result is ApiResult.Ok) {
-                persistSession(result.data, phone = null)
+                persistSession(result.data)
+                savePinSecret(value)
             }
             result.map { }
         }
@@ -143,8 +148,8 @@ class WalletRepository(
         val value = (secret as ApiResult.Ok).data.getString("secret")
         val result = api.call("login", mapOf("phone" to phone, "pin_secret" to value))
         if (result is ApiResult.Ok) {
-            persistSession(result.data, phone = phone)
-            store.put(KEY_PIN_SECRET, value)
+            persistSession(result.data)
+            savePinSecret(value)
         }
         result.map { }
     }
@@ -160,7 +165,7 @@ class WalletRepository(
         withContext(Dispatchers.IO) {
             val result = api.call("login", mapOf("phone" to phone, "pin_secret" to secret))
             if (result is ApiResult.Ok) {
-                persistSession(result.data, phone = phone)
+                persistSession(result.data)
             }
             result.map { }
         }
@@ -342,6 +347,13 @@ class WalletRepository(
     fun forget() {
         store.remove(KEY_SESSION)
         store.remove(KEY_PHONE)
+        store.remove(KEY_PIN_SECRET)
+        store.remove(KEY_LEGACY_PIN_SECRET)
+    }
+
+    private fun savePinSecret(secret: String) {
+        store.remove(KEY_LEGACY_PIN_SECRET)
+        store.put(KEY_PIN_SECRET, secret)
     }
 
     /**
@@ -361,9 +373,10 @@ class WalletRepository(
     }
 
     /** Saves the session so the app can come back signed in. */
-    private fun persistSession(data: JSONObject, phone: String?) {
+    private fun persistSession(data: JSONObject) {
+        val phone = data.getJSONObject("user").getString("phone")
         store.put(KEY_SESSION, data.toString())
-        phone?.let { store.put(KEY_PHONE, it) }
+        store.put(KEY_PHONE, phone)
     }
 
     /** Runs an operation and maps the result. */
@@ -382,7 +395,7 @@ class WalletRepository(
         return UserProfile(
             id = json.getString("id"),
             phone = json.getString("phone"),
-            displayName = json.optString("display_name").takeIf { it.isNotEmpty() },
+            displayName = if (json.isNull("display_name")) null else json.optString("display_name").ifBlank { null },
             status = json.getString("status"),
         )
     }
@@ -418,6 +431,7 @@ class WalletRepository(
     private companion object {
         const val KEY_SESSION = "session"
         const val KEY_PHONE = "phone"
-        const val KEY_PIN_SECRET = "pin_secret"
+        const val KEY_PIN_SECRET = "six_digit_pin_secret"
+        const val KEY_LEGACY_PIN_SECRET = "pin_secret"
     }
 }

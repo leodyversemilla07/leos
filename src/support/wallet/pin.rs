@@ -1,6 +1,6 @@
 //! Turning a wallet PIN into a secret the server can verify.
 //!
-//! The user types a four to six digit PIN. On its own that is far too
+//! The user types a six-digit PIN. On its own that is far too
 //! weak to send over a network, and too weak to store. So the device
 //! stretches it into a 32 byte secret with Argon2id, salted with a random
 //! per-device salt and mixed with a secret held in the device keystore.
@@ -15,6 +15,7 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 
 use super::error::LeosError;
+use super::policy::validate_pin;
 
 /// The length of the derived secret, in bytes.
 pub const SECRET_LEN: usize = 32;
@@ -42,6 +43,7 @@ fn device_params() -> Params {
 ///
 /// The result is hex encoded, so it can travel in JSON without ambiguity.
 pub fn derive_secret(pin: &str, device_secret: &str, salt: &str) -> Result<String, LeosError> {
+    validate_pin(pin).map_err(|error| LeosError::InvalidPin(error.to_string()))?;
     if device_secret.len() < 16 {
         return Err(LeosError::InvalidPin("the device secret is too short".to_string()));
     }
@@ -86,17 +88,17 @@ mod tests {
 
     #[test]
     fn derivation_is_deterministic() {
-        let secret = derive_secret("4821", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
-        let again = derive_secret("4821", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
+        let secret = derive_secret("482103", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
+        let again = derive_secret("482103", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
         assert_eq!(secret, again);
     }
 
     #[test]
     fn different_inputs_give_different_secrets() {
-        let base = derive_secret("4821", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
-        let other_pin = derive_secret("4822", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
-        let other_device = derive_secret("4821", "different-device-secret-0123456789", "saltsaltsalt").unwrap();
-        let other_salt = derive_secret("4821", "device-secret-value-0123456789", "othersalt12").unwrap();
+        let base = derive_secret("482103", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
+        let other_pin = derive_secret("482203", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
+        let other_device = derive_secret("482103", "different-device-secret-0123456789", "saltsaltsalt").unwrap();
+        let other_salt = derive_secret("482103", "device-secret-value-0123456789", "othersalt12").unwrap();
 
         assert_ne!(base, other_pin);
         assert_ne!(base, other_device);
@@ -105,7 +107,7 @@ mod tests {
 
     #[test]
     fn the_secret_is_the_expected_length() {
-        let secret = derive_secret("4821", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
+        let secret = derive_secret("482103", "device-secret-value-0123456789", "saltsaltsalt").unwrap();
         assert_eq!(secret.len(), SECRET_LEN * 2);
         assert!(secret.chars().all(|c| c.is_ascii_hexdigit()));
     }

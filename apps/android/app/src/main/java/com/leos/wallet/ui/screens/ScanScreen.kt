@@ -59,6 +59,7 @@ import com.leos.wallet.WalletViewModel
 import com.leos.wallet.ui.components.AmountField
 import com.leos.wallet.ui.components.LeosButton
 import com.leos.wallet.ui.components.MessageBanner
+import com.leos.wallet.ui.components.PIN_DIGITS
 import com.leos.wallet.ui.components.PinField
 import com.leos.wallet.ui.components.formatPeso
 import kotlinx.coroutines.launch
@@ -209,13 +210,13 @@ fun ScanScreen(
             LeosButton(
                 text = "Pay",
                 busy = state.busy,
-                enabled = amount.isNotBlank() && pin.length >= 4,
+                enabled = amount.isNotBlank() && pin.length == PIN_DIGITS,
                 onClick = {
                     val value = amount.toBigDecimalOrNull()
                     when {
                         value == null || value <= BigDecimal.ZERO ->
                             amountError = "Enter an amount greater than zero."
-                        pin.length < 4 -> pinError = "Enter your PIN."
+                        pin.length != PIN_DIGITS -> pinError = "Enter your six-digit PIN."
                         else -> scope.launch {
                             val (valid, reason) = viewModel.checkPin(pin)
                             if (!valid) {
