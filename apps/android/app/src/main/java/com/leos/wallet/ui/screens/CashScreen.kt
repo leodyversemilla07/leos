@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -50,19 +51,14 @@ fun CashScreen(
     state: WalletUiState,
     viewModel: WalletViewModel,
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    startOnCashOut: Boolean = false,
+    var tab by rememberSaveable { mutableIntStateOf(if (startOnCashOut) 1 else 0) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
     ) {
-        Text(
-            "Cash",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(4.dp))
         Text(
             "Move money in and out of your wallet through a partner agent.",
             style = MaterialTheme.typography.bodyMedium,

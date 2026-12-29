@@ -4,17 +4,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -58,7 +62,8 @@ object Routes {
     const val SCAN = "scan"
 
     /** Cash in and cash out. */
-    const val CASH = "cash"
+    const val CASH_IN = "cash-in"
+    const val CASH_OUT = "cash-out"
 
     /** Topping up from a bank transfer. */
     const val TOPUP = "topup"
@@ -96,6 +101,7 @@ fun LeosApp(viewModel: WalletViewModel) {
 
 /** The navigation of the open wallet. */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun WalletNavigation(
     viewModel: WalletViewModel,
     state: WalletUiState,
@@ -106,7 +112,7 @@ private fun WalletNavigation(
 
     val bottomItems = listOf(
         BottomItem(Routes.HOME, "Home", Icons.Default.Home),
-        BottomItem(Routes.HISTORY, "History", Icons.Default.ReceiptLong),
+        BottomItem(Routes.HISTORY, "History", Icons.AutoMirrored.Filled.ReceiptLong),
         BottomItem(Routes.PROFILE, "Account", Icons.Default.AccountCircle),
     )
 
@@ -114,8 +120,27 @@ private fun WalletNavigation(
         currentDestination?.hierarchy?.any { it.route == item.route } == true
     }
 
+    val actionTitle = when (currentDestination?.route) {
+        Routes.TRANSFER -> "Send money"
+        Routes.SCAN -> "Scan to pay"
+        Routes.CASH_IN, Routes.CASH_OUT -> "Cash"
+        Routes.TOPUP -> "Top up"
+        else -> null
+    }
     Scaffold(
         bottomBar = {
+        topBar = {
+            if (actionTitle != null) {
+                TopAppBar(
+                    title = { Text(actionTitle) },
+                    navigationIcon = {
+                        IconButton(onClick = { navController.navigateUp() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
+            }
+        },
             if (showBottomBar) {
                 NavigationBar {
                     bottomItems.forEach { item ->
@@ -132,7 +157,7 @@ private fun WalletNavigation(
                                     restoreState = true
                                 }
                             },
-                            icon = { Icon(item.icon, contentDescription = item.label) },
+                            icon = { Icon(item.icon, contentDescription = null) },
                             label = { Text(item.label) },
                         )
                     }
@@ -150,8 +175,8 @@ private fun WalletNavigation(
                     state = state,
                     onSend = { navController.navigate(Routes.TRANSFER) },
                     onScan = { navController.navigate(Routes.SCAN) },
-                    onCashIn = { navController.navigate(Routes.CASH) },
-                    onCashOut = { navController.navigate(Routes.CASH) },
+                    onCashIn = { navController.navigate(Routes.CASH_IN) },
+                    onCashOut = { navController.navigate(Routes.CASH_OUT) },
                     onTopUp = { navController.navigate(Routes.TOPUP) },
                     onSeeAll = { navController.navigate(Routes.HISTORY) },
                     onProfile = { navController.navigate(Routes.PROFILE) },
@@ -169,27 +194,32 @@ private fun WalletNavigation(
                 )
             }
 
-            composable(Routes.TRANSFER) {
+            composable(Routes.TRANSFER) { entry ->
                 TransferScreen(
                     state = state,
                     viewModel = viewModel,
-                    onDone = { navController.popBackStack() },
+                    onDone = {
+                        if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                    },
                 )
             }
 
-            composable(Routes.SCAN) {
+            composable(Routes.SCAN) { entry ->
                 ScanScreen(
                     state = state,
                     viewModel = viewModel,
-                    onDone = { navController.popBackStack() },
+                    onDone = {
+                        if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                    },
                 )
             }
 
-            composable(Routes.CASH) {
-                CashScreen(
-                    state = state,
-                    viewModel = viewModel,
-                )
+            composable(Routes.CASH_IN) {
+                CashScreen(state = state, viewModel = viewModel)
+            }
+
+            composable(Routes.CASH_OUT) {
+                CashScreen(state = state, viewModel = viewModel, startOnCashOut = true)
             }
 
             composable(Routes.TOPUP) {

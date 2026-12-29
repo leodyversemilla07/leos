@@ -9,29 +9,47 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.leos.wallet.ui.theme.LeosSize
+import com.leos.wallet.ui.theme.LeosSpace
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
@@ -49,9 +67,9 @@ fun LeosButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp),
+            .heightIn(min = LeosSize.primaryControl),
         enabled = enabled && !busy,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -64,7 +82,7 @@ fun LeosButton(
                 color = MaterialTheme.colorScheme.onPrimary,
             )
         } else {
-            Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -93,7 +111,7 @@ fun LeosField(
         isError = isError,
         supportingText = supportingText?.let { { Text(it) } },
         trailingIcon = trailing,
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
     )
 }
@@ -159,7 +177,9 @@ fun PhoneField(
     )
 }
 
-/** A field for the wallet PIN. */
+private const val PIN_DIGITS = 6
+
+/** One password field with a box for each PIN digit. */
 @Composable
 fun PinField(
     value: String,
@@ -169,61 +189,73 @@ fun PinField(
     isError: Boolean = false,
     supportingText: String? = null,
 ) {
-    LeosField(
-        value = value,
-        onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() }.take(6)) },
-        label = label,
-        modifier = modifier,
-        keyboardType = KeyboardType.NumberPassword,
-        isError = isError,
-        supportingText = supportingText,
-        trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(4) { index ->
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (index < value.length) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                            ),
-                    )
-                }
-            }
-        },
-    )
-}
+    var focused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    val activeIndex = value.length.coerceAtMost(PIN_DIGITS - 1)
 
-/** A PIN shown as dots, used on the confirmation screen. */
-@Composable
-fun PinDots(length: Int = 4, filled: Int = 0, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(length) { index ->
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (index < filled) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                    ),
-            )
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LeosSpace.sm)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+            Text("4–6 digits", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        BasicTextField(
+            value = TextFieldValue(value, selection = TextRange(value.length)),
+            onValueChange = { input ->
+                val digits = input.text.filter { it in '0'..'9' }.take(PIN_DIGITS)
+                if (digits != value) onValueChange(digits)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+                .semantics {
+                    contentDescription = label
+                    supportingText?.let { error(it) }
+                },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.Transparent),
+            visualTransformation = PasswordVisualTransformation(),
+            cursorBrush = SolidColor(Color.Transparent),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done,
+            ),
+            decorationBox = { innerTextField ->
+                Box {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LeosSpace.sm)) {
+                        repeat(PIN_DIGITS) { index ->
+                            val outline = when {
+                                isError || supportingText != null -> colors.error
+                                focused && index == activeIndex -> colors.primary
+                                else -> colors.outline
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(LeosSize.touchTarget)
+                                    .background(colors.surface, shape)
+                                    .border(1.dp, outline, shape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (index < value.length) {
+                                    Box(Modifier.size(9.dp).background(colors.onSurface, CircleShape))
+                                }
+                            }
+                        }
+                    }
+                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterStart) {
+                        innerTextField()
+                    }
+                }
+            },
+        )
+        supportingText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
     }
 }
 
-/** A banner showing an error or a confirmation. */
+/** A banner showing feedback or information. */
 @Composable
 fun MessageBanner(
     message: String,
@@ -231,17 +263,21 @@ fun MessageBanner(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
 ) {
-    val background =
-        if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-    val foreground =
-        if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    val colors = MaterialTheme.colorScheme
+    val background = if (isError) colors.errorContainer else colors.secondaryContainer
+    val foreground = if (isError) colors.onErrorContainer else colors.onSecondaryContainer
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(MaterialTheme.shapes.medium)
             .background(background)
-            .padding(14.dp),
+            .padding(
+                start = LeosSpace.lg,
+                end = if (onDismiss == null) LeosSpace.lg else LeosSpace.sm,
+                top = LeosSpace.sm,
+                bottom = LeosSpace.sm,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -251,15 +287,9 @@ fun MessageBanner(
             style = MaterialTheme.typography.bodyMedium,
         )
         if (onDismiss != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "Dismiss",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                color = foreground,
-                style = MaterialTheme.typography.labelLarge,
-            )
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss message", tint = foreground)
+            }
         }
     }
 }
@@ -274,14 +304,14 @@ fun SectionCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surface)
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.large,
             )
-            .padding(18.dp),
+            .padding(LeosSpace.lg),
     ) {
         Text(
             title,
@@ -289,7 +319,7 @@ fun SectionCard(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(LeosSpace.md))
         content()
     }
 }
@@ -328,7 +358,7 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(LeosSpace.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -336,7 +366,7 @@ fun EmptyState(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LeosSpace.sm))
         Text(
             subtitle,
             style = MaterialTheme.typography.bodyMedium,
@@ -362,6 +392,3 @@ fun formatAmount(amount: BigDecimal): String {
         maximumFractionDigits = 2
     }.format(amount)
 }
-
-/** A neutral colour used for outgoing transactions. */
-val OutgoingColor: Color = Color(0xFFB3261E)

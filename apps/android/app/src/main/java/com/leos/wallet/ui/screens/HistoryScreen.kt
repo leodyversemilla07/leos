@@ -20,10 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.leos.wallet.WalletUiState
 import com.leos.wallet.ui.components.EmptyState
+import com.leos.wallet.ui.theme.LeosSpace
 
 /** The filters the history can be narrowed by. */
 private enum class HistoryFilter(val label: String) {
@@ -46,14 +45,13 @@ fun HistoryScreen(state: WalletUiState) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
+        Column(Modifier.padding(start = LeosSpace.screen, end = LeosSpace.screen, top = LeosSpace.lg)) {
             Text(
                 "History",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(LeosSpace.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(LeosSpace.sm)) {
                 HistoryFilter.entries.forEach { option ->
                     FilterChip(
                         selected = filter == option,
@@ -64,7 +62,7 @@ fun HistoryScreen(state: WalletUiState) {
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(LeosSpace.sm))
 
         if (transactions.isEmpty()) {
             EmptyState(
@@ -74,8 +72,10 @@ fun HistoryScreen(state: WalletUiState) {
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(
+                    start = LeosSpace.screen, end = LeosSpace.screen, bottom = LeosSpace.xl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(LeosSpace.sm),
             ) {
                 items(transactions, key = { it.id }) { transaction ->
                     TransactionRow(transaction)

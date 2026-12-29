@@ -45,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.zxing.BarcodeFormat
@@ -97,12 +96,6 @@ fun ScanScreen(
             .fillMaxSize()
             .padding(20.dp),
     ) {
-        Text(
-            "Scan to pay",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(4.dp))
         Text(
             "Point the camera at the merchant's QR code.",
             style = MaterialTheme.typography.bodyMedium,

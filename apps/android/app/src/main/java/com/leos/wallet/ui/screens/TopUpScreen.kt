@@ -62,12 +62,6 @@ fun TopUpScreen(
             .padding(20.dp),
     ) {
         Text(
-            "Top up",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
             "Transfer from your bank using the reference below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.leos.wallet.WalletUiState
 import com.leos.wallet.WalletViewModel
@@ -51,12 +50,6 @@ fun TransferScreen(
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
     ) {
-        Text(
-            "Send money",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(4.dp))
         Text(
             "Money arrives in the recipient's wallet straight away.",
             style = MaterialTheme.typography.bodyMedium,
